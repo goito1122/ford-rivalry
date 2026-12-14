@@ -3,15 +3,15 @@ extends VehicleBody3D
 signal impact_occurred(severity: String, damage: float, impact_kmh: float)
 signal wrecked()
 
-@export var max_engine_force: float = 3400.0
-@export var max_reverse_force: float = 2400.0
-@export var max_brake_force: float = 78.0
-@export var base_max_speed_kmh: float = 195.0
-@export var nitro_max_speed_kmh: float = 248.0
-@export var max_steer_low_speed: float = 0.44
-@export var max_steer_high_speed: float = 0.16
-@export var steer_speed: float = 3.6
-@export var steer_return_speed: float = 6.2
+@export var max_engine_force: float = 3800.0
+@export var max_reverse_force: float = 2600.0
+@export var max_brake_force: float = 82.0
+@export var base_max_speed_kmh: float = 205.0
+@export var nitro_max_speed_kmh: float = 260.0
+@export var max_steer_low_speed: float = 0.36
+@export var max_steer_high_speed: float = 0.055
+@export var steer_speed: float = 4.6
+@export var steer_return_speed: float = 9.5
 
 @onready var wheel_fl: VehicleWheel3D = $Wheel_FL
 @onready var wheel_fr: VehicleWheel3D = $Wheel_FR
@@ -191,7 +191,8 @@ func _apply_garage_upgrades_and_paint() -> void:
 	base_max_speed_kmh = float(phys["base_speed"]) + spd_lv * 10.0
 	nitro_max_speed_kmh = float(phys["nitro_speed"]) + spd_lv * 10.0 + nit_lv * 6.0
 	max_engine_force = float(phys["engine_force"]) * (1.0 + acc_lv * 0.08)
-	steer_speed = 2.4 + hnd_lv * 0.20
+	steer_speed = 5.4 + hnd_lv * 0.35
+	steer_return_speed = 10.5 + hnd_lv * 0.45
 
 	# Apply chosen custom paint color to the active 3D vehicle chassis!
 	var paint_col: Color = gs.get_vehicle_paint_color(vid)
@@ -433,7 +434,10 @@ func _physics_process(delta: float) -> void:
 	steer_in = clampf(steer_in, -1.0, 1.0)
 
 	var handbrake: bool = Input.is_physical_key_pressed(KEY_SPACE) or touch_handbrake
-	var wants_nitro: bool = (Input.is_physical_key_pressed(KEY_SHIFT) or touch_nitro) and throttle_in > 0.0
+	var nitro_key: bool = Input.is_physical_key_pressed(KEY_SHIFT) or touch_nitro
+	if nitro_key and throttle_in >= 0.0 and nitro > 1.5:
+		throttle_in = maxf(throttle_in, 1.0)
+	var wants_nitro: bool = nitro_key and throttle_in > 0.0
 
 	var r_pressed: bool = Input.is_physical_key_pressed(KEY_R)
 	if r_pressed and not _r_was_pressed:
@@ -466,7 +470,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		drift_angle_deg = 0.0
 
-	is_drifting = speed_kmh > 38.0 and drift_angle_deg > 11.0 and _any_wheel_in_contact()
+	var drift_engaged: bool = handbrake and speed_kmh > 26.0 and (absf(steer_in) > 0.05 or drift_angle_deg > 7.0)
+	is_drifting = speed_kmh > 30.0 and (drift_angle_deg > 9.0 or drift_engaged) and _any_wheel_in_contact()
 
 	# Surface-reactive 4-wheel dynamics + telemetry update!
 	var surface_counts := {"ASPHALT": 0, "GRAVEL": 0, "DIRT": 0}
@@ -486,19 +491,27 @@ func _physics_process(delta: float) -> void:
 			surface_counts[surf] += 1
 
 		var is_rear: bool = (i >= 2)
-		var base_grip: float = 3.85 if not is_rear else 3.45
+		var base_grip: float = 3.35 if not is_rear else 3.75
 		if surf == "GRAVEL":
-			base_grip = 2.35 if not is_rear else 2.02
-			offroad_drag += 0.22
-			roughness_shake += 0.30
+			base_grip = 2.30 if not is_rear else 2.50
+			offroad_drag += 0.20
+			roughness_shake += 0.28
 		elif surf == "DIRT":
-			base_grip = 1.72 if not is_rear else 1.45
-			offroad_drag += 0.52
-			roughness_shake += 0.65
+			base_grip = 1.78 if not is_rear else 1.92
+			offroad_drag += 0.45
+			roughness_shake += 0.58
 
-		if is_rear and handbrake:
-			w.wheel_friction_slip = base_grip * 0.42
-			w.brake = max_brake_force * 1.25
+		# Asphalt Nitro arcade drift: gentle rear slip (never extreme front>rear delta that causes violent spin-out!)
+		if is_rear and drift_engaged:
+			var over_angle: float = clampf((drift_angle_deg - 18.0) / 8.0, 0.0, 1.0)
+			w.wheel_friction_slip = lerpf(2.55, base_grip * 1.05, over_angle)
+			w.brake = 0.0 if throttle_in > 0.0 else max_brake_force * 0.16
+		elif not is_rear and drift_engaged:
+			w.wheel_friction_slip = base_grip * 0.90
+			w.brake = 0.0
+		elif handbrake and speed_kmh <= 26.0:
+			w.wheel_friction_slip = base_grip * 0.75
+			w.brake = max_brake_force * 0.85
 		else:
 			w.wheel_friction_slip = base_grip
 			w.brake = 0.0
@@ -560,34 +573,40 @@ func _physics_process(delta: float) -> void:
 	else:
 		nitro_active = false
 
-	var speed_t: float = clampf(speed_kmh / 165.0, 0.0, 1.0)
-	var max_steer: float = lerpf(max_steer_low_speed, max_steer_high_speed, speed_t)
-	var s_rate: float = steer_speed if absf(steer_in) > 0.01 else steer_return_speed
+	var speed_t: float = clampf(speed_kmh / 210.0, 0.0, 1.0)
+	var max_steer: float = lerpf(max_steer_low_speed, max_steer_high_speed, sqrt(speed_t))
+	if drift_engaged:
+		max_steer = maxf(max_steer, lerpf(0.32, 0.070, sqrt(speed_t)))
+	var is_counter_steer: bool = (steer_in * _current_steer) < -0.01
+	var s_rate: float = (steer_speed * 1.65 if is_counter_steer else steer_speed) if absf(steer_in) > 0.01 else steer_return_speed
 	_current_steer = move_toward(_current_steer, steer_in * max_steer, s_rate * delta)
 	steering = _current_steer
 
 	var top_spd: float = nitro_max_speed_kmh if nitro_active else base_max_speed_kmh
 	if dominant_surface == "DIRT":
-		top_spd *= lerpf(1.0, 0.72, _offroad_drag_mult)
+		top_spd *= lerpf(1.0, 0.74, _offroad_drag_mult)
 	elif dominant_surface == "GRAVEL":
-		top_spd *= lerpf(1.0, 0.88, _offroad_drag_mult)
+		top_spd *= lerpf(1.0, 0.90, _offroad_drag_mult)
 
-	var power_mult: float = 1.55 if nitro_active else 1.0
+	var power_mult: float = 1.65 if nitro_active else 1.0
 	var grounded: bool = _any_wheel_in_contact()
 
 	if throttle_in > 0.0:
 		if forward_speed < -1.5:
 			engine_force = 0.0
-			brake = max_brake_force
+			brake = max_brake_force * 1.35
 			if grounded:
-				apply_central_force(forward_dir * mass * 10.0)
+				apply_central_force(forward_dir * mass * 16.0)
 		elif speed_kmh < top_spd:
 			engine_force = throttle_in * max_engine_force * power_mult
 			brake = 0.0
-			# Smooth, punchy arcade-sim acceleration (~3.2s 0-100 km/h) + Nitro kick
+			# Punchy Asphalt Nitro arcade launch & acceleration (~2.1s 0-100 km/h) + Nitro surge
 			if grounded:
-				var speed_falloff: float = clampf(1.0 - (speed_kmh / (top_spd * 1.06)), 0.16, 1.0)
-				var thrust_acc: float = (6.2 if not nitro_active else 13.5) * speed_falloff
+				var speed_falloff: float = clampf(1.0 - (speed_kmh / (top_spd * 1.08)), 0.22, 1.0)
+				var low_end_boost: float = 1.25 if speed_kmh < 85.0 else 1.0
+				var thrust_acc: float = (9.2 if not nitro_active else 20.5) * speed_falloff * low_end_boost
+				if drift_engaged:
+					thrust_acc *= 0.88
 				apply_central_force(forward_dir * (mass * thrust_acc))
 		else:
 			engine_force = 0.0
@@ -595,36 +614,44 @@ func _physics_process(delta: float) -> void:
 	elif throttle_in < 0.0:
 		if forward_speed > 1.5:
 			engine_force = 0.0
-			brake = max_brake_force
+			brake = max_brake_force * 1.35
 			if grounded:
-				apply_central_force(-forward_dir * mass * 11.0)
-		elif speed_kmh < 58.0:
+				apply_central_force(-forward_dir * mass * 17.0)
+		elif speed_kmh < 64.0:
 			engine_force = throttle_in * max_reverse_force
 			brake = 0.0
 			if grounded:
-				apply_central_force(-forward_dir * mass * 6.5)
+				apply_central_force(-forward_dir * mass * 8.5)
 		else:
 			engine_force = 0.0
 			brake = 0.0
 	else:
 		engine_force = 0.0
-		brake = 3.5 if speed_kmh > 1.5 else 14.0
+		brake = 2.5 if speed_kmh > 1.5 else 14.0
 
-	# Crisp, grounded arcade-sim cornering: strong bite + controllable tail + zero fighting drag!
-	if grounded and speed_kmh > 3.0:
+	# Asphalt Nitro Arcade Yaw-Target Steering + Carve Vectoring (zero spin-out, instant snap-back!)
+	if grounded and speed_kmh > 2.5:
 		var dir_sign: float = 1.0 if forward_speed >= -0.5 else -1.0
-		var mass_scale: float = mass / 1280.0
+		var spd_turn_scale: float = clampf(speed_kmh / 34.0, 0.22, 1.0)
+		var target_yaw: float = 0.0
 		if absf(steer_in) > 0.01:
-			var steer_ratio: float = clampf(absf(_current_steer) / maxf(max_steer, 0.01), 0.15, 1.0)
-			var turn_strength: float = lerpf(2800.0, 1650.0, speed_t) * mass_scale * steer_ratio * (1.42 if handbrake else 1.0)
-			apply_torque(global_transform.basis.y * (steer_in * dir_sign * turn_strength))
-		# Clean progressive lateral grip (planted on asphalt, playful slide on handbrake/gravel)
-		var lat_damp: float = 1.55 if (handbrake or dominant_surface == "DIRT") else (2.4 if dominant_surface == "GRAVEL" else 4.2)
-		apply_central_force(-right_dir * (lateral_speed * mass * lat_damp * 0.44))
-		if absf(steer_in) < 0.05:
-			apply_torque(-global_transform.basis.y * (angular_velocity.y * mass * 2.8))
-		else:
-			apply_torque(-global_transform.basis.y * (angular_velocity.y * mass * 0.85))
+			var base_yaw_rate: float = lerpf(1.65, 0.88, speed_t) if drift_engaged else lerpf(1.32, 0.62, speed_t)
+			target_yaw = steer_in * dir_sign * base_yaw_rate * spd_turn_scale
+			# Active drift angle limiter: smoothly opposes further yaw once drift_angle_deg >= 24 deg (zero spin-outs!)
+			if drift_engaged and drift_angle_deg > 24.0:
+				var excess: float = clampf((drift_angle_deg - 24.0) / 10.0, 0.0, 1.0)
+				target_yaw = lerpf(target_yaw, 0.0, excess)
+
+		var yaw_err: float = target_yaw - angular_velocity.y
+		var yaw_gain: float = 11.5 if (drift_engaged and drift_angle_deg > 24.0) else (6.5 if absf(steer_in) > 0.01 else 11.0)
+		apply_torque(global_transform.basis.y * (yaw_err * mass * yaw_gain))
+
+		# Progressive lateral grip + forward carve redirection in clean corners & drifts
+		var lat_damp: float = 2.35 if drift_engaged else (1.95 if dominant_surface == "DIRT" else (2.85 if dominant_surface == "GRAVEL" else 5.6))
+		apply_central_force(-right_dir * (lateral_speed * mass * lat_damp * 0.45))
+		if throttle_in > 0.0 and absf(steer_in) > 0.05 and absf(lateral_speed) > 1.0:
+			var carve_mult: float = 0.72 if drift_engaged else 0.55
+			apply_central_force(forward_dir * (minf(absf(lateral_speed), 16.0) * mass * carve_mult))
 
 	if offroad_drag > 0.0 and speed_kmh > 16.0:
 		apply_central_force(-linear_velocity.normalized() * (offroad_drag * _offroad_drag_mult * speed_kmh * 12.0))
@@ -705,10 +732,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			var into_wall_kmh: float = into_wall_ms * 3.6
 			var total_kmh: float = v_in_flat.length() * 3.6
 
-			# Decompose velocity into wall-tangent (sliding along barrier) + safe inward rebound
+			# Decompose velocity into wall-tangent (forgiving arcade wall-slide) + controlled inward bounce
 			var tangent_vel: Vector3 = v_in_flat - n_flat * v_in_flat.dot(n_flat)
-			var keep_tangent: float = 0.88 if into_wall_kmh < 35.0 else (0.72 if into_wall_kmh < 75.0 else 0.42)
-			var bounce_ms: float = clampf(into_wall_ms * 0.34, 1.8, 8.5)
+			var keep_tangent: float = 0.95 if into_wall_kmh < 25.0 else (0.82 if into_wall_kmh < 65.0 else 0.48)
+			var bounce_ms: float = clampf(into_wall_ms * 0.22, 0.9, 5.2)
 
 			state.linear_velocity = Vector3(
 				tangent_vel.x * keep_tangent + n_flat.x * bounce_ms,
@@ -730,12 +757,17 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				if eff_kmh >= 22.0:
 					_apply_crash_damage(eff_kmh)
 
-	# 2) GLOBAL VELOCITY & SPIN SAFETY CLAMPS (prevents physics explosion / launching into space or floor!)
+	# 2) GLOBAL VELOCITY & ARCADE YAW STABILITY CLAMPS (prevents spin-out snaps & physics explosions!)
 	if state.linear_velocity.length() > 92.0:
 		state.linear_velocity = state.linear_velocity.normalized() * 92.0
 	state.linear_velocity.y = clampf(state.linear_velocity.y, -14.0, 6.5)
-	if state.angular_velocity.length() > 3.2:
-		state.angular_velocity = state.angular_velocity.normalized() * 3.2
+	var spd_t_yaw: float = clampf(speed_kmh / 210.0, 0.0, 1.0)
+	var max_yaw: float = lerpf(1.90, 1.02, spd_t_yaw) if is_drifting else lerpf(1.48, 0.78, spd_t_yaw)
+	state.angular_velocity.y = clampf(state.angular_velocity.y, -max_yaw, max_yaw)
+	if is_drifting and drift_angle_deg > 25.0:
+		state.angular_velocity.y *= 0.82
+	state.angular_velocity.x = clampf(state.angular_velocity.x, -1.8, 1.8)
+	state.angular_velocity.z = clampf(state.angular_velocity.z, -1.8, 1.8)
 
 	# 3) PER-FRAME ANTI-FLOOR-TUNNEL RAYCAST GUARD (mathematically impossible to fall through the road/terrain!)
 	var space := get_world_3d().direct_space_state
@@ -833,9 +865,9 @@ func _snap_camera_behind_car() -> void:
 
 
 func _update_camera(delta: float, roughness_shake: float) -> void:
-	var base_fov: float = 64.0 + clampf(speed_kmh / 200.0, 0.0, 1.0) * 8.0
-	var target_fov: float = base_fov + (6.5 if nitro_active else 0.0)
-	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 5.0, 0.0, 1.0))
+	var base_fov: float = 65.0 + clampf(speed_kmh / 210.0, 0.0, 1.0) * 11.0
+	var target_fov: float = base_fov + (7.5 if nitro_active else 0.0)
+	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 6.5, 0.0, 1.0))
 
 	var shake_amp: float = _impact_shake * 0.18
 	if speed_kmh > 22.0:
@@ -865,17 +897,18 @@ func _update_camera(delta: float, roughness_shake: float) -> void:
 	# Blend car facing with travel velocity so drifts show the Mustang's rear quarter dynamically!
 	var desired_dir: Vector3 = fwd_flat
 	var vel_flat := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
-	if vel_flat.length() > 8.0 and vel_flat.dot(fwd_flat) > 0.0:
-		desired_dir = fwd_flat.lerp(vel_flat.normalized(), 0.32).normalized()
+	var vel_blend: float = 0.42 if is_drifting else 0.24
+	if vel_flat.length() > 6.0 and vel_flat.dot(fwd_flat) > 0.0:
+		desired_dir = fwd_flat.lerp(vel_flat.normalized(), vel_blend).normalized()
 
-	_smooth_cam_dir = _smooth_cam_dir.slerp(desired_dir, clampf(delta * 6.2, 0.0, 1.0)).normalized()
+	_smooth_cam_dir = _smooth_cam_dir.slerp(desired_dir, clampf(delta * 8.5, 0.0, 1.0)).normalized()
 
-	var speed_pull: float = clampf(speed_kmh / 240.0, 0.0, 1.0) * 0.95 + (0.65 if nitro_active else 0.0)
+	var speed_pull: float = clampf(speed_kmh / 240.0, 0.0, 1.0) * 0.95 + (0.75 if nitro_active else 0.0)
 	var dist: float = (_cam_base_dist if _cam_mode == 0 else (_cam_base_dist + 2.05)) + speed_pull
 	var height: float = _cam_base_height if _cam_mode == 0 else (_cam_base_height + 0.85)
 
 	var target_cam_pos: Vector3 = global_position - _smooth_cam_dir * dist + Vector3(0.0, height, 0.0)
-	_smooth_cam_pos = _smooth_cam_pos.lerp(target_cam_pos, clampf(delta * 13.5, 0.0, 1.0))
+	_smooth_cam_pos = _smooth_cam_pos.lerp(target_cam_pos, clampf(delta * 16.5, 0.0, 1.0))
 	camera.global_position = _smooth_cam_pos + shake_vec
 
 	var look_target: Vector3 = global_position + fwd_flat * 4.8 + Vector3(0.0, 1.08, 0.0)
