@@ -161,7 +161,7 @@
 		#mobile-fs-chip {
 			display: none;
 			position: fixed;
-			bottom: 10px;
+			bottom: max(10px, env(safe-area-inset-bottom));
 			left: 50%;
 			transform: translateX(-50%);
 			z-index: 15;
@@ -169,14 +169,14 @@
 			border: 1px solid rgba(56, 189, 248, 0.50);
 			color: #e2e8f0;
 			border-radius: 999px;
-			padding: 5px 14px;
-			font-size: 11px;
+			padding: 7px 16px;
+			font-size: 12px;
 			font-weight: 700;
 			cursor: pointer;
 		}
 	</style>
-	<link id="-gd-engine-icon" rel="icon" type="image/png" href="rivalry_v6.icon.png" />
-<link rel="apple-touch-icon" href="rivalry_v6.apple-touch-icon.png"/>
+	<link id="-gd-engine-icon" rel="icon" type="image/png" href="rivalry_v7.icon.png" />
+<link rel="apple-touch-icon" href="rivalry_v7.apple-touch-icon.png"/>
 <meta name="theme-color" content="#070b14"><style>html,body{margin:0;padding:0;background:#05070e;overflow:hidden;}</style>
 </head>
 <body>
@@ -185,7 +185,7 @@
 	<noscript>Activa JavaScript para jugar Ford: Rivalry Unleashed.</noscript>
 
 	<div id="status">
-		<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="rivalry_v6.png" alt="Ford: Rivalry Unleashed">
+		<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="rivalry_v7.png" alt="Ford: Rivalry Unleashed">
 		<div id="loader-title">FORD: RIVALRY UNLEASHED</div>
 		<div id="loader-sub">Iniciando motor WebGL2...</div>
 		<div id="progress-wrap"><div id="progress-fill"></div></div>
@@ -202,9 +202,9 @@
 
 	<button id="mobile-fs-chip" type="button">[ ] Pantalla Completa</button>
 
-	<script src="rivalry_v6.js"></script>
+	<script src="rivalry_v7.js"></script>
 	<script>
-		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"rivalry_v6","experimentalVK":false,"fileSizes":{"rivalry_v6.pck":32617100,"rivalry_v6.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"rivalry_v7","experimentalVK":false,"fileSizes":{"rivalry_v7.pck":32618796,"rivalry_v7.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 		const GODOT_THREADS_ENABLED = false;
 
 		(function () {
@@ -284,10 +284,10 @@
 				if (!initializing) return;
 				if (mode === 'hidden') {
 					statusOverlay.style.opacity = '0';
-					statusOverlay.style.transition = 'opacity 0.25s ease';
+					statusOverlay.style.transition = 'opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1)';
 					setTimeout(() => {
 						if (statusOverlay && statusOverlay.parentNode) statusOverlay.remove();
-					}, 260);
+					}, 460);
 					initializing = false;
 					return;
 				}
@@ -319,16 +319,16 @@
 							const curMb = (current / 1048576).toFixed(1);
 							const totMb = (total / 1048576).toFixed(1);
 							progressFill.style.width = Math.max(5, pct) + '%';
-							loaderSub.textContent = `Cargando circuitos y 3 Ford (${pct}% • ${curMb} / ${totMb} MB)...`;
+							loaderSub.textContent = `Cargando pistas y vehículos (${pct}% • ${curMb} / ${totMb} MB)...`;
 							statusProgress.value = current;
 							statusProgress.max = total;
 						} else {
-							loaderSub.textContent = 'Preparando motor 3D WebGL2...';
+							loaderSub.textContent = 'Preparando motor gráfico...';
 						}
 					},
 				}).then(() => {
 					progressFill.style.width = '100%';
-					loaderSub.textContent = '¡Listo! Arrancando motores...';
+					loaderSub.textContent = '¡Motores listos!';
 					setStatusMode('hidden');
 				}, displayFailureNotice);
 			}

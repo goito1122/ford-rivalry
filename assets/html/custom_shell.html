@@ -161,7 +161,7 @@
 		#mobile-fs-chip {
 			display: none;
 			position: fixed;
-			bottom: 10px;
+			bottom: max(10px, env(safe-area-inset-bottom));
 			left: 50%;
 			transform: translateX(-50%);
 			z-index: 15;
@@ -169,8 +169,8 @@
 			border: 1px solid rgba(56, 189, 248, 0.50);
 			color: #e2e8f0;
 			border-radius: 999px;
-			padding: 5px 14px;
-			font-size: 11px;
+			padding: 7px 16px;
+			font-size: 12px;
 			font-weight: 700;
 			cursor: pointer;
 		}
@@ -282,10 +282,10 @@
 				if (!initializing) return;
 				if (mode === 'hidden') {
 					statusOverlay.style.opacity = '0';
-					statusOverlay.style.transition = 'opacity 0.25s ease';
+					statusOverlay.style.transition = 'opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1)';
 					setTimeout(() => {
 						if (statusOverlay && statusOverlay.parentNode) statusOverlay.remove();
-					}, 260);
+					}, 460);
 					initializing = false;
 					return;
 				}
@@ -317,16 +317,16 @@
 							const curMb = (current / 1048576).toFixed(1);
 							const totMb = (total / 1048576).toFixed(1);
 							progressFill.style.width = Math.max(5, pct) + '%';
-							loaderSub.textContent = `Cargando circuitos y 3 Ford (${pct}% • ${curMb} / ${totMb} MB)...`;
+							loaderSub.textContent = `Cargando pistas y vehículos (${pct}% • ${curMb} / ${totMb} MB)...`;
 							statusProgress.value = current;
 							statusProgress.max = total;
 						} else {
-							loaderSub.textContent = 'Preparando motor 3D WebGL2...';
+							loaderSub.textContent = 'Preparando motor gráfico...';
 						}
 					},
 				}).then(() => {
 					progressFill.style.width = '100%';
-					loaderSub.textContent = '¡Listo! Arrancando motores...';
+					loaderSub.textContent = '¡Motores listos!';
 					setStatusMode('hidden');
 				}, displayFailureNotice);
 			}

@@ -36,18 +36,18 @@ func _button_defs() -> Array:
 	var w: float = vp_sz.x if vp_sz.x > 100.0 else (size.x if size.x > 100.0 else 1280.0)
 	var h: float = vp_sz.y if vp_sz.y > 100.0 else (size.y if size.y > 100.0 else 720.0)
 	return [
-		# Bottom-Left circular steering buttons (<< and >>)
-		{"id": "left",  "shape": "circle", "rect": Rect2(32.0, h - 144.0, 114.0, 114.0)},
-		{"id": "right", "shape": "circle", "rect": Rect2(166.0, h - 144.0, 114.0, 114.0)},
-		# Bottom-Right gas pedal (tall right), handbrake/drift (center-right), nitro (above), brake/rev (left)
-		{"id": "gas",   "shape": "rrect",  "rect": Rect2(w - 118.0, h - 206.0, 88.0, 176.0)},
-		{"id": "nitro", "shape": "rrect",  "rect": Rect2(w - 118.0, h - 278.0, 88.0, 56.0)},
-		{"id": "drift", "shape": "rrect",  "rect": Rect2(w - 234.0, h - 126.0, 96.0, 96.0)},
-		{"id": "brake", "shape": "rrect",  "rect": Rect2(w - 332.0, h - 106.0, 80.0, 76.0)},
-		# Top-Left radar side utility icons (Camera, Reset/Respawn, Menu/Garage)
-		{"id": "garage", "shape": "circle", "rect": Rect2(18.0, 14.0, 42.0, 42.0)},
-		{"id": "cam",    "shape": "circle", "rect": Rect2(198.0, 84.0, 40.0, 40.0)},
-		{"id": "reset",  "shape": "circle", "rect": Rect2(198.0, 134.0, 40.0, 40.0)},
+		# Bottom-Left large circular steering buttons (<< and >>) with comfortable thumb spacing
+		{"id": "left",  "shape": "circle", "rect": Rect2(34.0, h - 180.0, 146.0, 146.0)},
+		{"id": "right", "shape": "circle", "rect": Rect2(204.0, h - 180.0, 146.0, 146.0)},
+		# Bottom-Right: wide Gas pedal, BIG circular Nitro ball above it, large Drift ball & Brake pad
+		{"id": "gas",   "shape": "rrect",  "rect": Rect2(w - 150.0, h - 220.0, 116.0, 190.0)},
+		{"id": "nitro", "shape": "circle", "rect": Rect2(w - 156.0, h - 372.0, 128.0, 128.0)},
+		{"id": "drift", "shape": "circle", "rect": Rect2(w - 294.0, h - 158.0, 124.0, 124.0)},
+		{"id": "brake", "shape": "rrect",  "rect": Rect2(w - 422.0, h - 140.0, 108.0, 106.0)},
+		# Top-Left radar side utility icons (bigger touch targets next to radar)
+		{"id": "garage", "shape": "circle", "rect": Rect2(18.0, 12.0, 56.0, 56.0)},
+		{"id": "cam",    "shape": "circle", "rect": Rect2(200.0, 82.0, 54.0, 54.0)},
+		{"id": "reset",  "shape": "circle", "rect": Rect2(200.0, 148.0, 54.0, 54.0)},
 	]
 
 
@@ -56,10 +56,10 @@ func _hit_test(pos: Vector2) -> String:
 		var r: Rect2 = b["rect"]
 		if str(b["shape"]) == "circle":
 			var c: Vector2 = r.get_center()
-			if pos.distance_to(c) <= r.size.x * 0.56:
+			if pos.distance_to(c) <= r.size.x * 0.58:
 				return str(b["id"])
 		else:
-			if r.grow(8.0).has_point(pos):
+			if r.grow(12.0).has_point(pos):
 				return str(b["id"])
 	return ""
 
@@ -175,53 +175,75 @@ func _draw() -> void:
 		var bid: String = str(b["id"])
 		var r: Rect2 = b["rect"]
 		var active: bool = _pressed_counts.get(bid, 0) > 0
-		var fill := Color(0.14, 0.68, 1.0, 0.46) if active else Color(0.06, 0.09, 0.16, 0.44)
-		var rim := Color(0.32, 0.92, 1.0, 0.95) if active else Color(0.88, 0.94, 1.0, 0.52)
+		var fill := Color(0.14, 0.68, 1.0, 0.48) if active else Color(0.06, 0.09, 0.16, 0.46)
+		var rim := Color(0.32, 0.92, 1.0, 0.96) if active else Color(0.88, 0.94, 1.0, 0.56)
 		if bid == "nitro":
-			fill = Color(1.0, 0.52, 0.08, 0.58) if active else Color(0.12, 0.14, 0.22, 0.56)
-			rim = Color(1.0, 0.84, 0.28, 0.98) if active else Color(0.18, 0.86, 1.0, 0.85)
+			fill = Color(1.0, 0.52, 0.08, 0.68) if active else Color(0.06, 0.20, 0.36, 0.66)
+			rim = Color(1.0, 0.88, 0.32, 1.0) if active else Color(0.14, 0.90, 1.0, 0.96)
 		elif bid == "drift":
-			rim = Color(1.0, 0.68, 0.18, 0.95) if active else Color(0.88, 0.94, 1.0, 0.52)
+			fill = Color(0.95, 0.56, 0.12, 0.50) if active else Color(0.08, 0.10, 0.16, 0.46)
+			rim = Color(1.0, 0.76, 0.22, 0.98) if active else Color(0.95, 0.72, 0.36, 0.64)
+		elif bid == "gas":
+			fill = Color(0.12, 0.76, 0.48, 0.50) if active else Color(0.06, 0.12, 0.16, 0.48)
+			rim = Color(0.36, 1.0, 0.68, 0.98) if active else Color(0.45, 0.92, 0.72, 0.65)
+		elif bid == "brake":
+			fill = Color(0.95, 0.26, 0.22, 0.50) if active else Color(0.12, 0.08, 0.12, 0.46)
+			rim = Color(1.0, 0.45, 0.38, 0.98) if active else Color(0.95, 0.48, 0.44, 0.60)
 
 		var c: Vector2 = r.get_center()
 		if str(b["shape"]) == "circle":
-			draw_circle(c, r.size.x * 0.5, fill)
-			draw_arc(c, r.size.x * 0.5, 0.0, TAU, 36, rim, 2.2, true)
+			var rad_c: float = r.size.x * 0.5
+			if bid == "nitro":
+				# Outer halo + glossy inner nitro ball!
+				draw_circle(c, rad_c + 5.0, Color(0.10, 0.85, 1.0, 0.22) if not active else Color(1.0, 0.60, 0.12, 0.32))
+				draw_circle(c, rad_c, fill)
+				draw_circle(c + Vector2(-rad_c * 0.22, -rad_c * 0.24), rad_c * 0.38, Color(1.0, 1.0, 1.0, 0.14))
+				draw_arc(c, rad_c, 0.0, TAU, 40, rim, 3.6, true)
+			else:
+				draw_circle(c, rad_c, fill)
+				draw_arc(c, rad_c, 0.0, TAU, 40, rim, 2.6, true)
 		else:
-			_draw_rrect(r, fill, rim, 16.0)
+			_draw_rrect(r, fill, rim, 22.0)
 
-		var ic := Color(1.0, 1.0, 1.0, 0.96) if active else Color(0.92, 0.95, 1.0, 0.86)
+		var ic := Color(1.0, 1.0, 1.0, 0.98) if active else Color(0.94, 0.96, 1.0, 0.90)
 		if bid == "left":
-			_draw_chevron(c + Vector2(-7, 0), -1.0, 20.0, ic)
-			_draw_chevron(c + Vector2(10, 0), -1.0, 20.0, ic)
+			_draw_chevron(c + Vector2(-10, 0), -1.0, 26.0, ic)
+			_draw_chevron(c + Vector2(12, 0), -1.0, 26.0, ic)
 		elif bid == "right":
-			_draw_chevron(c + Vector2(-10, 0), 1.0, 20.0, ic)
-			_draw_chevron(c + Vector2(7, 0), 1.0, 20.0, ic)
+			_draw_chevron(c + Vector2(-12, 0), 1.0, 26.0, ic)
+			_draw_chevron(c + Vector2(10, 0), 1.0, 26.0, ic)
 		elif bid == "gas":
-			for off_y in [-28.0, 0.0, 28.0]:
-				draw_line(c + Vector2(-18, off_y + 10), c + Vector2(0, off_y - 10), ic, 5.5, true)
-				draw_line(c + Vector2(0, off_y - 10), c + Vector2(18, off_y + 10), ic, 5.5, true)
+			for off_y in [-34.0, 0.0, 34.0]:
+				draw_line(c + Vector2(-24, off_y + 12), c + Vector2(0, off_y - 12), ic, 6.5, true)
+				draw_line(c + Vector2(0, off_y - 12), c + Vector2(24, off_y + 12), ic, 6.5, true)
 		elif bid == "nitro":
-			# Stacked Nitro bars ///
-			for off_x in [-20.0, -7.0, 6.0, 19.0]:
-				draw_line(c + Vector2(off_x - 4, 12), c + Vector2(off_x + 4, -12), Color(0.18, 0.92, 1.0, 0.96) if not active else Color(1.0, 0.94, 0.5, 1.0), 5.0, true)
+			# Lightning / Nitro bolt + NITRO label inside the big glowing ball!
+			var bolt_col := Color(1.0, 0.96, 0.60, 1.0) if active else Color(0.32, 0.96, 1.0, 1.0)
+			var bolt := PackedVector2Array([
+				c + Vector2(6, -34),
+				c + Vector2(-16, -2),
+				c + Vector2(0, -2),
+				c + Vector2(-8, 22),
+				c + Vector2(18, -12),
+				c + Vector2(2, -12),
+			])
+			draw_colored_polygon(bolt, bolt_col)
+			if ThemeDB.fallback_font:
+				draw_string(ThemeDB.fallback_font, c + Vector2(-26, 42), "NITRO", HORIZONTAL_ALIGNMENT_CENTER, 52, 16, Color(1.0, 1.0, 1.0, 0.96))
 		elif bid == "drift":
-			# Handbrake lever icon!
-			draw_line(c + Vector2(-16, 16), c + Vector2(14, -14), ic, 6.5, true)
-			draw_circle(c + Vector2(-16, 16), 6.0, ic)
-			draw_arc(c + Vector2(-12, 12), 20.0, -PI * 0.5, 0.0, 16, ic, 2.6, true)
+			# Big handbrake / drift icon
+			draw_line(c + Vector2(-22, 22), c + Vector2(20, -20), ic, 7.5, true)
+			draw_circle(c + Vector2(-22, 22), 8.0, ic)
+			draw_arc(c + Vector2(-16, 16), 28.0, -PI * 0.5, 0.0, 18, ic, 3.2, true)
 		elif bid == "brake":
-			draw_arc(c, 16.0, 0.0, TAU, 24, Color(1.0, 0.42, 0.36, 0.92), 3.4, true)
-			draw_line(c + Vector2(-10, 0), c + Vector2(10, 0), Color(1.0, 0.42, 0.36, 0.92), 4.0, true)
+			draw_arc(c, 22.0, 0.0, TAU, 28, Color(1.0, 0.45, 0.38, 0.96), 4.2, true)
+			draw_line(c + Vector2(-14, 0), c + Vector2(14, 0), Color(1.0, 0.45, 0.38, 0.96), 4.8, true)
 		elif bid == "cam":
-			# Video camera vector icon
-			draw_rect(Rect2(c.x - 10, c.y - 6, 14, 12), ic, true)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(4, 0), c + Vector2(11, -5), c + Vector2(11, 5)]), ic)
+			draw_rect(Rect2(c.x - 13, c.y - 8, 18, 16), ic, true)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(5, 0), c + Vector2(15, -7), c + Vector2(15, 7)]), ic)
 		elif bid == "reset":
-			# Circular respawn arrow
-			draw_arc(c, 10.0, 0.4, TAU - 0.6, 20, ic, 2.4, true)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(11, -3), c + Vector2(5, -8), c + Vector2(4, 0)]), ic)
+			draw_arc(c, 13.0, 0.4, TAU - 0.6, 20, ic, 3.0, true)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(14, -4), c + Vector2(6, -10), c + Vector2(5, 1)]), ic)
 		elif bid == "garage":
-			# Menu bars icon (≡)
-			for oy in [-6.0, 0.0, 6.0]:
-				draw_line(c + Vector2(-9, oy), c + Vector2(9, oy), ic, 2.6, true)
+			for oy in [-8.0, 0.0, 8.0]:
+				draw_line(c + Vector2(-12, oy), c + Vector2(12, oy), ic, 3.2, true)

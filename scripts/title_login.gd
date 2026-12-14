@@ -17,6 +17,10 @@ var _submit_btn: Button
 var _showing_login: bool = false
 var _is_register_mode: bool = false
 var _pulse_t: float = 0.0
+var _fade_rect: ColorRect
+var _fade_in_a: float = 1.0
+var _fading_out: bool = false
+var _card_anim_t: float = 0.0
 
 
 func _ready() -> void:
@@ -59,6 +63,12 @@ func _ready() -> void:
 	add_child(_dim_bg)
 
 	_build_login_modal()
+
+	_fade_rect = ColorRect.new()
+	_fade_rect.color = Color(0.02, 0.03, 0.06, 1.0)
+	_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade_rect)
 
 
 func _style(bg: Color, border: Color, rad: int = 10, bw: int = 2) -> StyleBoxFlat:
@@ -196,24 +206,43 @@ func _on_submit() -> void:
 	if res["ok"]:
 		_msg_lbl.add_theme_color_override("font_color", Color(0.32, 0.96, 0.56, 1.0))
 		_msg_lbl.text = res["msg"]
-		get_tree().change_scene_to_file(GARAGE_SCENE)
+		_fading_out = true
 	else:
 		_msg_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.28, 1.0))
 		_msg_lbl.text = res["msg"]
 
 
 func _input(event: InputEvent) -> void:
+	if _fading_out:
+		return
 	if not _showing_login:
 		if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
 			_showing_login = true
 			_prompt_lbl.visible = false
 			_dim_bg.visible = true
+			_dim_bg.modulate.a = 0.0
 			_login_card.visible = true
+			_login_card.modulate.a = 0.0
+			_card_anim_t = 0.0
 			_user_edit.grab_focus()
 			get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
-	if not _showing_login:
+	if _fading_out:
+		_fade_rect.color.a = minf(1.0, _fade_rect.color.a + delta * 3.0)
+		if _fade_rect.color.a >= 0.99:
+			get_tree().change_scene_to_file(GARAGE_SCENE)
+		return
+	if _fade_in_a > 0.0:
+		_fade_in_a = maxf(0.0, _fade_in_a - delta * 2.2)
+		_fade_rect.color.a = _fade_in_a
+	if _showing_login:
+		if _card_anim_t < 1.0:
+			_card_anim_t = minf(1.0, _card_anim_t + delta * 4.5)
+			var ease_v: float = 1.0 - pow(1.0 - _card_anim_t, 3.0)
+			_dim_bg.modulate.a = ease_v
+			_login_card.modulate.a = ease_v
+	else:
 		_pulse_t += delta
 		_prompt_lbl.modulate.a = 0.45 + 0.55 * absf(sin(_pulse_t * 2.6))

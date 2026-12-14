@@ -56,6 +56,14 @@ func _ready() -> void:
 		Engine.max_fps = 40
 	_build_ui()
 	_refresh_all()
+	var fade := ColorRect.new()
+	fade.color = Color(0.02, 0.03, 0.06, 1.0)
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(fade)
+	var tw := create_tween()
+	tw.tween_property(fade, "color:a", 0.0, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(fade.queue_free)
 
 
 func _st(bg: Color, border: Color = Color(0, 0, 0, 0), rad: int = 8, bw: int = 0) -> StyleBoxFlat:
