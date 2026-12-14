@@ -1,0 +1,14 @@
+# Godot 4 local cache (auto-regenerated on import)
+.godot/
+
+# Unused prototype track
+assets/models/sunset_highway.glb
+assets/models/sunset_highway.glb.import
+
+# OS / Editor temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+__pycache__/
+*.pyc

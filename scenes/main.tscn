@@ -1,0 +1,409 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://scripts/world_loader.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/mustang_car.gd" id="2_car"]
+[ext_resource type="PackedScene" path="res://assets/models/sunset_circuit.glb" id="3_env"]
+[ext_resource type="PackedScene" path="res://assets/models/mustang_chassis.glb" id="4_chassis"]
+[ext_resource type="PackedScene" path="res://assets/models/mustang_wheel_left.glb" id="5_wheel_l"]
+[ext_resource type="PackedScene" path="res://assets/models/mustang_wheel_right.glb" id="6_wheel_r"]
+
+[sub_resource type="PhysicsMaterial" id="Car_phys_mat"]
+friction = 0.04
+bounce = 0.12
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_sunset"]
+sky_top_color = Color(0.06, 0.09, 0.24, 1)
+sky_horizon_color = Color(0.96, 0.44, 0.14, 1)
+ground_bottom_color = Color(0.08, 0.06, 0.09, 1)
+ground_horizon_color = Color(0.46, 0.22, 0.18, 1)
+sun_angle_max = 18.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_sunset"]
+sky_material = SubResource("SkyMat_sunset")
+
+[sub_resource type="Environment" id="Env_sunset"]
+background_mode = 2
+sky = SubResource("Sky_sunset")
+ambient_light_source = 3
+ambient_light_color = Color(0.95, 0.72, 0.62, 1)
+ambient_light_energy = 0.64
+tonemap_mode = 2
+tonemap_exposure = 1.05
+fog_enabled = true
+fog_light_color = Color(0.48, 0.24, 0.24, 1)
+fog_light_energy = 0.62
+fog_density = 0.0032
+
+[sub_resource type="BoxShape3D" id="Chassis_col"]
+size = Vector3(1.74, 0.72, 4.10)
+
+[sub_resource type="StyleBoxFlat" id="Hud_panel_style"]
+bg_color = Color(0.04, 0.06, 0.11, 0.82)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.14, 0.62, 1.0, 0.88)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="Analytics_panel_style"]
+bg_color = Color(0.04, 0.06, 0.10, 0.82)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.98, 0.56, 0.14, 0.85)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="Controls_panel_style"]
+bg_color = Color(0.04, 0.05, 0.08, 0.74)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="Nitro_bg"]
+bg_color = Color(0.10, 0.12, 0.18, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="Nitro_fill"]
+bg_color = Color(0.05, 0.78, 1.0, 1.0)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_world")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_sunset")
+
+[node name="SunsetSun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.90, -0.15, 0.41, 0, 0.94, 0.34, -0.44, -0.31, 0.84, 0, 45, 0)
+light_color = Color(1, 0.68, 0.38, 1)
+light_energy = 2.15
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 55.0
+
+[node name="SunsetCircuit" parent="." instance=ExtResource("3_env")]
+
+[node name="MustangCar" type="VehicleBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 0.42, 0.0)
+mass = 1250.0
+physics_material_override = SubResource("Car_phys_mat")
+continuous_cd = true
+script = ExtResource("2_car")
+
+[node name="ChassisMesh" parent="MustangCar" instance=ExtResource("4_chassis")]
+
+[node name="ChassisCollision" type="CollisionShape3D" parent="MustangCar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.90, 0)
+shape = SubResource("Chassis_col")
+
+[node name="Headlight_L" type="SpotLight3D" parent="MustangCar"]
+transform = Transform3D(-1, 0, 0, 0, 0.985, 0.174, 0, 0.174, -0.985, 0.0, 0.72, 2.40)
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 5.5
+spot_range = 30.0
+spot_angle = 42.0
+
+[node name="Headlight_R" type="SpotLight3D" parent="MustangCar"]
+visible = false
+transform = Transform3D(-1, 0, 0, 0, 0.985, 0.174, 0, 0.174, -0.985, 0.68, 0.68, 2.38)
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 0.0
+spot_range = 10.0
+spot_angle = 30.0
+
+[node name="Wheel_FL" type="VehicleWheel3D" parent="MustangCar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.795, 0.44, 1.359)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.345
+wheel_rest_length = 0.18
+wheel_friction_slip = 3.2
+suspension_travel = 0.24
+suspension_stiffness = 62.0
+suspension_max_force = 18000.0
+damping_compression = 3.2
+damping_relaxation = 3.8
+
+[node name="WheelMesh" parent="MustangCar/Wheel_FL" instance=ExtResource("5_wheel_l")]
+
+[node name="Wheel_FR" type="VehicleWheel3D" parent="MustangCar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.795, 0.44, 1.359)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.345
+wheel_rest_length = 0.18
+wheel_friction_slip = 3.2
+suspension_travel = 0.24
+suspension_stiffness = 62.0
+suspension_max_force = 18000.0
+damping_compression = 3.2
+damping_relaxation = 3.8
+
+[node name="WheelMesh" parent="MustangCar/Wheel_FR" instance=ExtResource("6_wheel_r")]
+
+[node name="Wheel_RL" type="VehicleWheel3D" parent="MustangCar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.812, 0.44, -1.359)
+use_as_traction = true
+wheel_radius = 0.345
+wheel_rest_length = 0.18
+wheel_friction_slip = 2.85
+suspension_travel = 0.24
+suspension_stiffness = 62.0
+suspension_max_force = 18000.0
+damping_compression = 3.2
+damping_relaxation = 3.8
+
+[node name="WheelMesh" parent="MustangCar/Wheel_RL" instance=ExtResource("5_wheel_l")]
+
+[node name="Wheel_RR" type="VehicleWheel3D" parent="MustangCar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.812, 0.44, -1.359)
+use_as_traction = true
+wheel_radius = 0.345
+wheel_rest_length = 0.18
+wheel_friction_slip = 2.85
+suspension_travel = 0.24
+suspension_stiffness = 62.0
+suspension_max_force = 18000.0
+damping_compression = 3.2
+damping_relaxation = 3.8
+
+[node name="WheelMesh" parent="MustangCar/Wheel_RR" instance=ExtResource("6_wheel_r")]
+
+[node name="CameraRig" type="Node3D" parent="MustangCar"]
+
+[node name="Camera3D" type="Camera3D" parent="MustangCar/CameraRig"]
+fov = 64.0
+far = 420.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="FpsLabel" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 520.0
+offset_bottom = 36.0
+theme_override_colors/font_color = Color(0.95, 0.88, 0.72, 1)
+theme_override_font_sizes/font_size = 13
+text = "FPS: 60 | OpenGL 3.3 (GT 610) | Sunset Canyon Circuit"
+
+[node name="TopBar" type="PanelContainer" parent="HUD"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -335.0
+offset_top = 40.0
+offset_right = 335.0
+offset_bottom = 78.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("Controls_panel_style")
+
+[node name="HBox" type="HBoxContainer" parent="HUD/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 22
+alignment = 1
+
+[node name="LapLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.32, 0.84, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "VUELTA 1/3"
+
+[node name="TimeLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "TIEMPO 00:00.00"
+
+[node name="BestLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.8, 0.3, 1)
+theme_override_font_sizes/font_size = 15
+text = "MEJOR --:--.--"
+
+[node name="DriftLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.52, 0.16, 1)
+theme_override_font_sizes/font_size = 15
+text = "DRIFT 0 PTS"
+
+[node name="DriftPopup" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -160.0
+offset_top = 92.0
+offset_right = 160.0
+offset_bottom = 132.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(1, 0.68, 0.12, 1)
+theme_override_font_sizes/font_size = 24
+text = "DRIFT +0"
+horizontal_alignment = 1
+
+[node name="AnalyticsPanel" type="PanelContainer" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -172.0
+offset_right = 310.0
+offset_bottom = -56.0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("Analytics_panel_style")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/AnalyticsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Header" type="Label" parent="HUD/AnalyticsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.72, 0.3, 1)
+theme_override_font_sizes/font_size = 12
+text = "ANALÍTICA DE LLANTAS EN VIVO"
+horizontal_alignment = 1
+
+[node name="SurfaceBadge" type="Label" parent="HUD/AnalyticsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.28, 0.82, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "TERRENO: ASFALTO"
+horizontal_alignment = 1
+
+[node name="WheelGrid" type="GridContainer" parent="HUD/AnalyticsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 4
+columns = 2
+
+[node name="FL" type="Label" parent="HUD/AnalyticsPanel/VBox/WheelGrid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "FL: ASF 100%"
+horizontal_alignment = 1
+
+[node name="FR" type="Label" parent="HUD/AnalyticsPanel/VBox/WheelGrid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "FR: ASF 100%"
+horizontal_alignment = 1
+
+[node name="RL" type="Label" parent="HUD/AnalyticsPanel/VBox/WheelGrid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "RL: ASF 100%"
+horizontal_alignment = 1
+
+[node name="RR" type="Label" parent="HUD/AnalyticsPanel/VBox/WheelGrid"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "RR: ASF 100%"
+horizontal_alignment = 1
+
+[node name="DriftMetrics" type="Label" parent="HUD/AnalyticsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.88, 0.94, 1)
+theme_override_font_sizes/font_size = 11
+text = "Ángulo derrape: 0.0° | Nitro: 100%"
+horizontal_alignment = 1
+
+[node name="ControlsPanel" type="PanelContainer" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -46.0
+offset_right = 688.0
+offset_bottom = -12.0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("Controls_panel_style")
+
+[node name="ControlsLabel" type="Label" parent="HUD/ControlsPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9, 0.92, 0.96, 1)
+theme_override_font_sizes/font_size = 13
+text = "  W/S: Acelerar-Frenar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Reiniciar  "
+
+[node name="ClusterPanel" type="PanelContainer" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -245.0
+offset_top = -152.0
+offset_right = -16.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("Hud_panel_style")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/ClusterPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+alignment = 1
+
+[node name="Title" type="Label" parent="HUD/ClusterPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.48, 0.78, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "MUSTANG DARK HORSE"
+horizontal_alignment = 1
+
+[node name="SpeedRow" type="HBoxContainer" parent="HUD/ClusterPanel/VBox"]
+layout_mode = 2
+alignment = 1
+
+[node name="SpeedValue" type="Label" parent="HUD/ClusterPanel/VBox/SpeedRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 38
+text = "000"
+
+[node name="Unit" type="Label" parent="HUD/ClusterPanel/VBox/SpeedRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.7, 0.76, 0.85, 1)
+theme_override_font_sizes/font_size = 13
+text = " KM/H  "
+
+[node name="GearBadge" type="Label" parent="HUD/ClusterPanel/VBox/SpeedRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.72, 0.2, 1)
+theme_override_font_sizes/font_size = 24
+text = "MN"
+
+[node name="NitroBar" type="ProgressBar" parent="HUD/ClusterPanel/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+theme_override_styles/background = SubResource("Nitro_bg")
+theme_override_styles/fill = SubResource("Nitro_fill")
+value = 100.0
+show_percentage = false
+
+[node name="TurboLabel" type="Label" parent="HUD/ClusterPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.15, 0.88, 1, 1)
+theme_override_font_sizes/font_size = 13
+text = "⚡ NITRO ACTIVO ⚡"
+horizontal_alignment = 1

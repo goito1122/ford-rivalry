@@ -1,0 +1,38 @@
+; Engine configuration file.
+; Ford: Rivalry Unleashed — Tuned for NVIDIA GT 610 (OpenGL 3.3 / GL Compatibility)
+
+config_version=5
+
+[application]
+
+config/name="Ford: Rivalry Unleashed"
+run/main_scene="res://scenes/boot_splash.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+GameState="*res://scripts/game_state.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/vsync/vsync_mode=0
+
+[physics]
+
+common/physics_ticks_per_second=60
+common/max_physics_steps_per_frame=4
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+rendering_driver/driver.windows="opengl3"
+scaling_3d/scale=0.72
+lights_and_shadows/directional_shadow/size=512
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0
+anti_aliasing/quality/msaa_3d=0
+textures/vram_compression/import_s3tc_bptc=true
