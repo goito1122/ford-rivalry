@@ -95,6 +95,9 @@ var _hud_last_hp_bucket: int = -1
 var _hud_last_surf: String = ""
 var _hud_last_wheel_cols: Dictionary = {}
 var _hud_last_time_red: int = -1
+var _boost_pads: Array[Dictionary] = []
+var _nitro_pickups: Array[Dictionary] = []
+var _nitro_mesh: Mesh
 
 # Dynamic Cameras & UI overlays
 var _cinematic_cam: Camera3D
@@ -128,6 +131,8 @@ func _ready() -> void:
 	if car:
 		car.impact_occurred.connect(_on_car_impact)
 		car.wrecked.connect(_on_car_wrecked)
+		if car.has_signal("stunt_landed"):
+			car.stunt_landed.connect(_on_car_stunt_landed)
 
 	controls_label.text = "  W/S: Acelerar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Checkpoint  |  M: Garaje  |  F1: FPS  "
 	_track_pts = _track_info.get("radar_pts", [])
@@ -177,6 +182,7 @@ func _finish_track_init_sync(gs: Node) -> void:
 	cp_nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return str(a.name) < str(b.name))
 	for n in cp_nodes:
 		_checkpoints.append(n.global_position)
+	_collect_arcade_dynamics(circuit_root)
 	_enter_initial_race_state(gs)
 
 
@@ -217,6 +223,7 @@ func _boot_race_async(gs: Node) -> void:
 	cp_nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return str(a.name) < str(b.name))
 	for n in cp_nodes:
 		_checkpoints.append(n.global_position)
+	_collect_arcade_dynamics(circuit_root)
 
 	if _warmup_bar:
 		_warmup_bar.value = 56.0
@@ -888,6 +895,13 @@ func _on_car_wrecked() -> void:
 	car.play_countdown_beep(190.0, 0.45)
 
 
+func _on_car_stunt_landed(air_time: float, bonus_pts: int, nitro_gain: float) -> void:
+	if _phase != RacePhase.RACING:
+		return
+	_show_banner("✈ SALTO ÉPICO (%.1fs)  +%d PTS  •  +%d%% NITRO" % [air_time, bonus_pts, int(round(nitro_gain))], Color(1.0, 0.78, 0.18, 1.0), 1.8)
+	car.play_countdown_beep(860.0, 0.14)
+
+
 func _build_shader_warmup_curtain() -> void:
 	_warmup_layer = CanvasLayer.new()
 	_warmup_layer.layer = 50
@@ -1035,6 +1049,8 @@ func _setup_circuit_colliders_and_checkpoints(node: Node) -> void:
 			var surf_tag: String = ""
 			if n.begins_with("Track_Asphalt"):
 				surf_tag = "ASPHALT"
+			elif n.begins_with("Track_Ramps"):
+				surf_tag = "RAMP"
 			elif n.begins_with("Track_Gravel"):
 				surf_tag = "GRAVEL"
 			elif n.begins_with("Terrain_Dirt"):
@@ -1106,6 +1122,85 @@ func _collect_checkpoints(node: Node, out_list: Array[Node3D]) -> void:
 		if child is Node3D and child.name.begins_with("CP_"):
 			out_list.append(child)
 		_collect_checkpoints(child, out_list)
+
+
+func _collect_arcade_dynamics(root_node: Node) -> void:
+	_boost_pads.clear()
+	_nitro_pickups.clear()
+	if not root_node:
+		return
+	if _nitro_mesh == null:
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.42
+		cyl.bottom_radius = 0.42
+		cyl.height = 1.45
+		cyl.radial_segments = 8
+		cyl.rings = 1
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(0.08, 0.92, 1.0, 1.0)
+		cyl.material = mat
+		_nitro_mesh = cyl
+	_scan_arcade_empties(root_node)
+
+
+func _scan_arcade_empties(node: Node) -> void:
+	for child in node.get_children():
+		if child is Node3D:
+			var nm: String = child.name
+			if nm.begins_with("BOOST_"):
+				_boost_pads.append({"pos": child.global_position, "cooldown": 0.0})
+			elif nm.begins_with("NITRO_"):
+				var mi := MeshInstance3D.new()
+				mi.mesh = _nitro_mesh
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.position = Vector3(0.0, 0.65, 0.0)
+				mi.rotation_degrees = Vector3(0.0, 0.0, 22.0)
+				child.add_child(mi)
+				_nitro_pickups.append({"node": mi, "pos": child.global_position, "active": true})
+		_scan_arcade_empties(child)
+
+
+func _respawn_nitro_pickups() -> void:
+	for pk in _nitro_pickups:
+		pk["active"] = true
+		var mi := pk["node"] as Node3D
+		if mi:
+			mi.visible = true
+
+
+func _update_arcade_dynamics(delta: float) -> void:
+	if not car or _phase != RacePhase.RACING:
+		return
+	var cpos: Vector3 = car.global_position
+	for pad in _boost_pads:
+		var cd: float = float(pad["cooldown"])
+		if cd > 0.0:
+			pad["cooldown"] = maxf(0.0, cd - delta)
+			continue
+		var ppos: Vector3 = pad["pos"]
+		if absf(cpos.y - ppos.y) < 3.8 and Vector2(cpos.x - ppos.x, cpos.z - ppos.z).length_squared() < 56.0:
+			pad["cooldown"] = 2.2
+			if car.has_method("apply_boost_pad"):
+				car.apply_boost_pad(36.0, 25.0, 1.35)
+			_show_banner("⚡ TURBO PAD! +25% NITRO", Color(0.12, 0.94, 1.0, 1.0), 1.2)
+			car.play_countdown_beep(920.0, 0.12)
+
+	for pk in _nitro_pickups:
+		if not bool(pk["active"]):
+			continue
+		var mi := pk["node"] as Node3D
+		if mi:
+			mi.rotate_y(delta * 2.6)
+		var npos: Vector3 = pk["pos"]
+		if cpos.distance_squared_to(npos) < 22.0:
+			pk["active"] = false
+			if mi:
+				mi.visible = false
+			if car.has_method("add_nitro_pickup"):
+				car.add_nitro_pickup(30.0)
+			_show_banner("⚡ CÁPSULA NITRO +30%", Color(0.25, 0.96, 1.0, 1.0), 1.0)
+			car.play_countdown_beep(820.0, 0.10)
 
 
 func _process(delta: float) -> void:
@@ -1210,6 +1305,7 @@ func _process(delta: float) -> void:
 				_finish_race(false, "⏱ ¡SE ACABÓ EL TIEMPO!")
 				return
 		_update_checkpoints()
+		_update_arcade_dynamics(delta)
 		_update_wrong_way(delta)
 		if _go_banner_timer > 0.0:
 			_go_banner_timer = maxf(0.0, _go_banner_timer - delta)
@@ -1501,22 +1597,29 @@ func _update_checkpoints() -> void:
 	var pos_xz := Vector2(pos.x, pos.z)
 	var cp_pos: Vector3 = _checkpoints[_next_cp]
 	var cp_xz := Vector2(cp_pos.x, cp_pos.z)
-	# Wide 42m horizontal gate matches our 18m wide track + gravel shoulders + off-road curves cleanly!
-	var hit_next: bool = pos_xz.distance_to(cp_xz) < 42.0
+	# Wide 44m horizontal gate matches our 20m wide track + gravel shoulders + off-road curves cleanly!
+	var hit_next: bool = pos_xz.distance_to(cp_xz) < 44.0
 	var after_idx: int = (_next_cp + 1) % _checkpoints.size()
 	var after_xz := Vector2(_checkpoints[after_idx].x, _checkpoints[after_idx].z)
-	var hit_after: bool = (_next_cp != 0) and (pos_xz.distance_to(after_xz) < 38.0)
-	var hit_shortcut_skip: bool = (_next_cp == 5 and _checkpoints.size() > 6 and pos_xz.distance_to(Vector2(_checkpoints[6].x, _checkpoints[6].z)) < 42.0)
+	var hit_after: bool = (_next_cp != 0) and (pos_xz.distance_to(after_xz) < 40.0)
+
+	# Handle shortcut bypasses across 1..3 skipped checkpoints cleanly on any circuit!
+	var sc_entry_cp: int = int(_track_info.get("shortcut_entry_cp", 5))
+	var sc_exit_cp: int = int(_track_info.get("shortcut_exit_cp", 6))
+	var hit_shortcut_skip: bool = false
+	if sc_exit_cp < _checkpoints.size() and _next_cp >= sc_entry_cp and _next_cp < sc_exit_cp:
+		if pos_xz.distance_to(Vector2(_checkpoints[sc_exit_cp].x, _checkpoints[sc_exit_cp].z)) < 46.0:
+			hit_shortcut_skip = true
 
 	if hit_next or hit_shortcut_skip or hit_after:
 		if hit_shortcut_skip:
-			_last_cp_idx = 6
-			_next_cp = 7 % _checkpoints.size()
+			_last_cp_idx = sc_exit_cp
+			_next_cp = (sc_exit_cp + 1) % _checkpoints.size()
 			if _mode == GameMode.TIME_ATTACK:
 				_time_remaining += 14.0
 				_show_banner("⚡ ¡ATAJO DE TIERRA! +14.0 s", Color(0.18, 0.95, 1.0, 1.0), 1.8)
 			else:
-				_show_banner("⚡ ¡ATAJO DE TIERRA SUPERADO!", Color(0.18, 0.95, 1.0, 1.0), 1.5)
+				_show_banner("⚡ ¡ATAJO SUPERADO!", Color(0.18, 0.95, 1.0, 1.0), 1.5)
 			car.play_countdown_beep(780.0, 0.14)
 		elif hit_after:
 			_last_cp_idx = after_idx
@@ -1527,6 +1630,7 @@ func _update_checkpoints() -> void:
 			if _lap_time > 12.0:
 				_best_lap = minf(_best_lap, _lap_time)
 				_lap_time = 0.0
+				_respawn_nitro_pickups()
 				if _current_lap >= _total_laps:
 					_finish_race(true)
 					return

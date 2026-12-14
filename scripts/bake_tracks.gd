@@ -222,6 +222,8 @@ func _bake_node(node: Node) -> void:
 			var surf_tag: String = ""
 			if n.begins_with("Track_Asphalt"):
 				surf_tag = "ASPHALT"
+			elif n.begins_with("Track_Ramps"):
+				surf_tag = "RAMP"
 			elif n.begins_with("Track_Gravel"):
 				surf_tag = "GRAVEL"
 			elif n.begins_with("Terrain_Dirt"):
