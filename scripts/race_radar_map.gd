@@ -11,18 +11,21 @@ var car_heading_rad: float = 0.0
 var next_cp_xz: Vector2 = Vector2.ZERO
 var has_cp: bool = false
 var accent_color: Color = Color(0.0, 0.88, 1.0, 1.0)
+var _last_redraw_ms: int = 0
 
 const RADAR_SCALE: float = 0.28  # pixels per meter (~265m look-ahead on enlarged 2.35km track)
 
 
 func configure_track(main_loop: Array, shortcut: Array, p_accent: Color) -> void:
 	track_pts.clear()
-	for pt in main_loop:
-		track_pts.append(pt)
+	var step: int = maxi(1, int(floor(float(main_loop.size()) / 72.0)))
+	for i in range(0, main_loop.size(), step):
+		track_pts.append(main_loop[i])
 	shortcut_pts.clear()
 	for spt in shortcut:
 		shortcut_pts.append(spt)
 	accent_color = p_accent
+	_last_redraw_ms = 0
 	queue_redraw()
 
 
@@ -33,7 +36,10 @@ func update_car_state(pos3: Vector3, forward3: Vector3, cp3: Vector3, cp_valid: 
 		car_heading_rad = atan2(fwd.x, fwd.y)
 	next_cp_xz = Vector2(cp3.x, cp3.z)
 	has_cp = cp_valid
-	queue_redraw()
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_redraw_ms >= 50:
+		_last_redraw_ms = now_ms
+		queue_redraw()
 
 
 func _world_to_radar(wxz: Vector2, center: Vector2, c: float, s: float) -> Vector2:
@@ -87,28 +93,50 @@ func _draw() -> void:
 
 	# 2) Dirt/Sand Off-Road Shortcut branch
 	if shortcut_pts.size() >= 2:
+		var sc_strip := PackedVector2Array()
 		for i in range(shortcut_pts.size() - 1):
 			var a := _world_to_radar(shortcut_pts[i], car_anchor, c, s)
 			var b := _world_to_radar(shortcut_pts[i + 1], car_anchor, c, s)
 			var seg := _clip_segment_to_circle(a, b, circle_center, clip_r)
 			if seg.size() == 2:
-				draw_line(seg[0], seg[1], Color(1.0, 0.64, 0.18, 0.72), 6.5, true)
+				if sc_strip.size() == 0 or sc_strip[sc_strip.size() - 1].distance_squared_to(seg[0]) > 1.0:
+					if sc_strip.size() >= 2:
+						draw_polyline(sc_strip, Color(1.0, 0.64, 0.18, 0.72), 6.5, false)
+					sc_strip = PackedVector2Array([seg[0], seg[1]])
+				else:
+					sc_strip.append(seg[1])
+		if sc_strip.size() >= 2:
+			draw_polyline(sc_strip, Color(1.0, 0.64, 0.18, 0.72), 6.5, false)
 
-	# 3) Main Asphalt Closed Loop Ribbon (dark border + crisp grey asphalt fill)
+	# 3) Main Asphalt Closed Loop Ribbon (batched polyline strips instead of per-segment draw_line!)
 	var n: int = track_pts.size()
 	if n >= 3:
+		var strips: Array[PackedVector2Array] = []
+		var cur_strip := PackedVector2Array()
 		for i in range(n):
 			var a := _world_to_radar(track_pts[i], car_anchor, c, s)
 			var b := _world_to_radar(track_pts[(i + 1) % n], car_anchor, c, s)
 			var seg := _clip_segment_to_circle(a, b, circle_center, clip_r)
 			if seg.size() == 2:
-				draw_line(seg[0], seg[1], Color(0.08, 0.10, 0.14, 0.90), 12.0, true)
-		for i in range(n):
-			var a := _world_to_radar(track_pts[i], car_anchor, c, s)
-			var b := _world_to_radar(track_pts[(i + 1) % n], car_anchor, c, s)
-			var seg := _clip_segment_to_circle(a, b, circle_center, clip_r)
-			if seg.size() == 2:
-				draw_line(seg[0], seg[1], Color(0.76, 0.80, 0.86, 0.94), 8.0, true)
+				if cur_strip.size() == 0:
+					cur_strip.append(seg[0])
+					cur_strip.append(seg[1])
+				elif cur_strip[cur_strip.size() - 1].distance_squared_to(seg[0]) <= 1.0:
+					cur_strip.append(seg[1])
+				else:
+					strips.append(cur_strip)
+					cur_strip = PackedVector2Array([seg[0], seg[1]])
+			elif cur_strip.size() >= 2:
+				strips.append(cur_strip)
+				cur_strip = PackedVector2Array()
+			else:
+				cur_strip.clear()
+		if cur_strip.size() >= 2:
+			strips.append(cur_strip)
+		for st in strips:
+			draw_polyline(st, Color(0.08, 0.10, 0.14, 0.90), 12.0, false)
+		for st in strips:
+			draw_polyline(st, Color(0.76, 0.80, 0.86, 0.94), 8.0, false)
 
 	# 4) Next Checkpoint Pin (clamped to radar edge if outside!)
 	if has_cp:

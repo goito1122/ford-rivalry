@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
 	<meta charset="utf-8">
@@ -175,8 +175,8 @@
 			cursor: pointer;
 		}
 	</style>
-	<link id="-gd-engine-icon" rel="icon" type="image/png" href="rivalry_v4.icon.png" />
-<link rel="apple-touch-icon" href="rivalry_v4.apple-touch-icon.png"/>
+	<link id="-gd-engine-icon" rel="icon" type="image/png" href="rivalry_v5.icon.png" />
+<link rel="apple-touch-icon" href="rivalry_v5.apple-touch-icon.png"/>
 <meta name="theme-color" content="#070b14"><style>html,body{margin:0;padding:0;background:#05070e;overflow:hidden;}</style>
 </head>
 <body>
@@ -185,7 +185,7 @@
 	<noscript>Activa JavaScript para jugar Ford: Rivalry Unleashed.</noscript>
 
 	<div id="status">
-		<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="rivalry_v4.png" alt="Ford: Rivalry Unleashed">
+		<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="rivalry_v5.png" alt="Ford: Rivalry Unleashed">
 		<div id="loader-title">FORD: RIVALRY UNLEASHED</div>
 		<div id="loader-sub">Iniciando motor WebGL2...</div>
 		<div id="progress-wrap"><div id="progress-fill"></div></div>
@@ -202,11 +202,10 @@
 
 	<button id="mobile-fs-chip" type="button">[ ] Pantalla Completa</button>
 
-	<script src="rivalry_v4.js"></script>
+	<script src="rivalry_v5.js"></script>
 	<script>
-		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"rivalry_v4","experimentalVK":false,"fileSizes":{"rivalry_v4.pck":31541740,"rivalry_v4.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"rivalry_v5","experimentalVK":false,"fileSizes":{"rivalry_v5.pck":32443100,"rivalry_v5.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 		const GODOT_THREADS_ENABLED = false;
-		const engine = new Engine(GODOT_CONFIG);
 
 		(function () {
 			const isMobileDevice = (
@@ -216,6 +215,18 @@
 				window.location.search.indexOf('mobile=1') !== -1
 			);
 			window.__FORD_IS_MOBILE = !!isMobileDevice;
+			// Cap effective DPR before Godot initializes WebGL2 canvas so HiDPI/Retina phones & 150%+ laptops don't melt fillrate.
+			try {
+				const rawDpr = Number(window.devicePixelRatio || 1);
+				const capDpr = isMobileDevice ? 1.25 : 1.5;
+				if (rawDpr > capDpr) {
+					Object.defineProperty(window, 'devicePixelRatio', {
+						get: function () { return capDpr; },
+						configurable: true
+					});
+				}
+			} catch (_e) {}
+			const engine = new Engine(GODOT_CONFIG);
 
 			const rotateOverlay = document.getElementById('rotate-overlay');
 			const fsBtn = document.getElementById('fs-btn');

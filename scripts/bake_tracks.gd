@@ -58,8 +58,163 @@ func _assign_owner(node: Node, root_owner: Node) -> void:
 		_assign_owner(child, root_owner)
 
 
+func _should_chunk_mesh(mesh_name: String, mesh: Mesh) -> bool:
+	if mesh == null:
+		return false
+	var sz: Vector3 = mesh.get_aabb().size
+	if maxf(sz.x, sz.z) < 120.0:
+		return false
+	for prefix in [
+		"Mountain_Pine",
+		"Terrain_Dirt",
+		"Track_Guardrails",
+		"Track_Markings",
+		"Track_Streetlights",
+		"Roadside_Boulders",
+		"Track_Gravel",
+		"Track_Asphalt",
+		"Downtown_Neon",
+	]:
+		if mesh_name.begins_with(prefix):
+			return true
+	return false
+
+
+func _split_mesh_into_grid(mi: MeshInstance3D, parent_node: Node, grid_n: int = 3) -> int:
+	var src_mesh: Mesh = mi.mesh
+	var aabb: AABB = src_mesh.get_aabb()
+	var mn: Vector3 = aabb.position
+	var sz: Vector3 = aabb.size
+	var inv_x: float = float(grid_n) / maxf(sz.x, 1.0)
+	var inv_z: float = float(grid_n) / maxf(sz.z, 1.0)
+	var num_cells: int = grid_n * grid_n
+	var cell_meshes: Array[ArrayMesh] = []
+	cell_meshes.resize(num_cells)
+	var cell_has_data: PackedByteArray = PackedByteArray()
+	cell_has_data.resize(num_cells)
+
+	for s in range(src_mesh.get_surface_count()):
+		if src_mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+			continue
+		var arrays: Array = src_mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var raw_idx = arrays[Mesh.ARRAY_INDEX]
+		if verts.is_empty() or raw_idx == null:
+			continue
+		var indices: PackedInt32Array = raw_idx
+		if indices.size() < 3:
+			continue
+		var mat: Material = src_mesh.surface_get_material(s)
+		var buckets: Array = []
+		buckets.resize(num_cells)
+		for c in range(num_cells):
+			buckets[c] = PackedInt32Array()
+
+		var tri_count: int = indices.size() / 3
+		for t in range(tri_count):
+			var i0: int = indices[t * 3]
+			var i1: int = indices[t * 3 + 1]
+			var i2: int = indices[t * 3 + 2]
+			var ctr: Vector3 = (verts[i0] + verts[i1] + verts[i2]) * (1.0 / 3.0)
+			var gx: int = clampi(int(floor((ctr.x - mn.x) * inv_x)), 0, grid_n - 1)
+			var gz: int = clampi(int(floor((ctr.z - mn.z) * inv_z)), 0, grid_n - 1)
+			var cid: int = gx + gz * grid_n
+			var b: PackedInt32Array = buckets[cid]
+			b.append(i0)
+			b.append(i1)
+			b.append(i2)
+
+		var norms = arrays[Mesh.ARRAY_NORMAL]
+		var tangs = arrays[Mesh.ARRAY_TANGENT]
+		var cols = arrays[Mesh.ARRAY_COLOR]
+		var uvs = arrays[Mesh.ARRAY_TEX_UV]
+		var uv2s = arrays[Mesh.ARRAY_TEX_UV2]
+
+		for cid in range(num_cells):
+			var tri_idx: PackedInt32Array = buckets[cid]
+			if tri_idx.is_empty():
+				continue
+			var remap: PackedInt32Array = PackedInt32Array()
+			remap.resize(verts.size())
+			remap.fill(-1)
+			var new_verts := PackedVector3Array()
+			var new_norms := PackedVector3Array()
+			var new_tangs := PackedFloat32Array()
+			var new_cols := PackedColorArray()
+			var new_uvs := PackedVector2Array()
+			var new_uv2s := PackedVector2Array()
+			var new_idx := PackedInt32Array()
+			new_idx.resize(tri_idx.size())
+			for k in range(tri_idx.size()):
+				var ov: int = tri_idx[k]
+				var nv: int = remap[ov]
+				if nv == -1:
+					nv = new_verts.size()
+					remap[ov] = nv
+					new_verts.append(verts[ov])
+					if norms != null and norms.size() == verts.size():
+						new_norms.append(norms[ov])
+					if tangs != null and tangs.size() == verts.size() * 4:
+						var tb: int = ov * 4
+						new_tangs.append(tangs[tb])
+						new_tangs.append(tangs[tb + 1])
+						new_tangs.append(tangs[tb + 2])
+						new_tangs.append(tangs[tb + 3])
+					if cols != null and cols.size() == verts.size():
+						new_cols.append(cols[ov])
+					if uvs != null and uvs.size() == verts.size():
+						new_uvs.append(uvs[ov])
+					if uv2s != null and uv2s.size() == verts.size():
+						new_uv2s.append(uv2s[ov])
+				new_idx[k] = nv
+
+			var new_arr := []
+			new_arr.resize(Mesh.ARRAY_MAX)
+			new_arr[Mesh.ARRAY_VERTEX] = new_verts
+			if not new_norms.is_empty():
+				new_arr[Mesh.ARRAY_NORMAL] = new_norms
+			if not new_tangs.is_empty():
+				new_arr[Mesh.ARRAY_TANGENT] = new_tangs
+			if not new_cols.is_empty():
+				new_arr[Mesh.ARRAY_COLOR] = new_cols
+			if not new_uvs.is_empty():
+				new_arr[Mesh.ARRAY_TEX_UV] = new_uvs
+			if not new_uv2s.is_empty():
+				new_arr[Mesh.ARRAY_TEX_UV2] = new_uv2s
+			new_arr[Mesh.ARRAY_INDEX] = new_idx
+
+			var am: ArrayMesh = cell_meshes[cid]
+			if am == null:
+				am = ArrayMesh.new()
+				cell_meshes[cid] = am
+			var s_idx: int = am.get_surface_count()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, new_arr)
+			if mat:
+				am.surface_set_material(s_idx, mat)
+			cell_has_data[cid] = 1
+
+	var created: int = 0
+	var vis_dist: float = 0.0
+	if mi.name.begins_with("Mountain_Pine") or mi.name.begins_with("Roadside_Boulders"):
+		vis_dist = 250.0
+	for cid in range(num_cells):
+		if cell_has_data[cid] == 0:
+			continue
+		var chunk_mi := MeshInstance3D.new()
+		chunk_mi.name = "%s_C%d" % [mi.name, cid]
+		chunk_mi.mesh = cell_meshes[cid]
+		chunk_mi.transform = mi.transform
+		chunk_mi.cast_shadow = mi.cast_shadow
+		if vis_dist > 0.0:
+			chunk_mi.visibility_range_end = vis_dist
+		parent_node.add_child(chunk_mi)
+		created += 1
+	return created
+
+
 func _bake_node(node: Node) -> void:
-	for child in node.get_children():
+	var children_snapshot: Array[Node] = node.get_children()
+	for child in children_snapshot:
 		if child is MeshInstance3D:
 			var n: String = child.name
 			if not n.begins_with("Track_Gantry") and not n.begins_with("Track_Rock_Tunnel"):
@@ -124,4 +279,9 @@ func _bake_node(node: Node) -> void:
 					var mat: Material = child.mesh.surface_get_material(s)
 					if mat is StandardMaterial3D:
 						mat.vertex_color_use_as_albedo = true
+
+			if _should_chunk_mesh(n, child.mesh):
+				var num_chunks: int = _split_mesh_into_grid(child, node, 3)
+				if num_chunks > 0:
+					child.mesh = null
 		_bake_node(child)

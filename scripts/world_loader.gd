@@ -69,9 +69,9 @@ var _t_was_pressed: bool = false
 var _enter_was_pressed: bool = false
 var _f1_was_pressed: bool = false
 var _f2_was_pressed: bool = false
-var _perf_preset: int = 0  # 0 = ESTABLE 40 (Sombras), 1 = 60 FPS FIJOS, 2 = CALIDAD 30
-var _perf_names: Array[String] = ["ESTABLE 40", "60 FPS FIJOS", "CALIDAD 30"]
-var _perf_caps: Array[int] = [40, 60, 30]
+var _perf_preset: int = 0  # 0 = FLUJO 60, 1 = TURBO 60+, 2 = CALIDAD 30
+var _perf_names: Array[String] = ["FLUJO 60", "TURBO 60+", "CALIDAD 30"]
+var _perf_caps: Array[int] = [60, 60, 30]
 var _smooth_ms: float = 25.0
 
 # Radar Minimap + Mobile Touch Controls (shown ONLY on mobile/touchscreen!)
@@ -94,6 +94,7 @@ var _booting_async: bool = false
 var _hud_last_hp_bucket: int = -1
 var _hud_last_surf: String = ""
 var _hud_last_wheel_cols: Dictionary = {}
+var _hud_last_time_red: int = -1
 
 # Dynamic Cameras & UI overlays
 var _cinematic_cam: Camera3D
@@ -148,7 +149,7 @@ func _ready() -> void:
 
 func _collect_meshes(node: Node, out_meshes: Array[MeshInstance3D]) -> void:
 	for child in node.get_children():
-		if child is MeshInstance3D:
+		if child is MeshInstance3D and child.mesh != null:
 			out_meshes.append(child)
 		_collect_meshes(child, out_meshes)
 
@@ -228,12 +229,17 @@ func _boot_race_async(gs: Node) -> void:
 		_cinematic_cam.look_at(ctr, Vector3.UP)
 	await get_tree().process_frame
 
-	# Reveal circuit meshes 1 per frame behind the opaque curtain so ANGLE/WebGL2 compiles shaders with minimal per-frame stalls!
+	# Reveal circuit meshes incrementally behind the opaque curtain so ANGLE/WebGL2 compiles shaders with minimal per-frame stalls!
 	var total_m: int = maxi(track_meshes.size(), 1)
-	for i in range(track_meshes.size()):
-		track_meshes[i].visible = true
+	var batch_step: int = maxi(1, int(ceil(float(total_m) / 14.0)))
+	var idx_m: int = 0
+	while idx_m < track_meshes.size():
+		var end_m: int = mini(idx_m + batch_step, track_meshes.size())
+		for j in range(idx_m, end_m):
+			track_meshes[j].visible = true
 		if _warmup_bar:
-			_warmup_bar.value = 58.0 + (float(i + 1) / float(total_m)) * 34.0
+			_warmup_bar.value = 58.0 + (float(end_m) / float(total_m)) * 34.0
+		idx_m = end_m
 		await get_tree().process_frame
 
 	if _warmup_lbl:
@@ -315,38 +321,51 @@ func _apply_perf_preset(idx: int) -> void:
 	_perf_preset = idx % 3
 	var vp := get_viewport()
 	var is_web: bool = OS.has_feature("web")
+	var env := world_env.environment if world_env else null
 	if _perf_preset == 0:
-		# ESTABLE 40 FPS FIJOS en PC (libre en navegador WebGL2; sin sombras pesadas en móviles)
+		# FLUJO RÁPIDO (WebGL2/PC 60 FPS): tonemap lineal sin pass HDR pesado + escala 3D optimizada
 		var mobile_flag: bool = false
 		var gs_m := get_node_or_null("/root/GameState")
 		if gs_m and gs_m.has_method("use_mobile_hud"):
 			mobile_flag = gs_m.use_mobile_hud()
-		Engine.max_fps = 0 if is_web else 40
-		if vp:
-			vp.scaling_3d_scale = (0.72 if mobile_flag else 0.85) if is_web else 0.72
-		if sun_light:
-			sun_light.shadow_enabled = not is_web
-			sun_light.directional_shadow_max_distance = 50.0
-		if car and car.camera:
-			car.camera.far = 420.0
-		if _cinematic_cam:
-			_cinematic_cam.far = 680.0
-	elif _perf_preset == 1:
-		# 60 FPS FIJOS (sin sombras dinámicas)
 		Engine.max_fps = 0 if is_web else 60
 		if vp:
-			vp.scaling_3d_scale = 0.75 if is_web else 0.64
+			vp.scaling_3d_scale = (0.56 if mobile_flag else 0.66) if is_web else 0.68
+		if env:
+			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			env.tonemap_exposure = 0.96
+			env.fog_enabled = false
+		if sun_light:
+			sun_light.shadow_enabled = false
+			sun_light.directional_shadow_max_distance = 50.0
+		if car and car.camera:
+			car.camera.far = 260.0
+		if _cinematic_cam:
+			_cinematic_cam.far = 420.0
+	elif _perf_preset == 1:
+		# TURBO 60+ FPS (máxima fluidez en GPUs integradas/móviles)
+		Engine.max_fps = 0 if is_web else 60
+		if vp:
+			vp.scaling_3d_scale = 0.54 if is_web else 0.56
+		if env:
+			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			env.tonemap_exposure = 0.96
+			env.fog_enabled = false
 		if sun_light:
 			sun_light.shadow_enabled = false
 		if car and car.camera:
-			car.camera.far = 380.0
+			car.camera.far = 220.0
 		if _cinematic_cam:
-			_cinematic_cam.far = 620.0
+			_cinematic_cam.far = 360.0
 	else:
-		# CALIDAD 30 FPS FIJOS — resolución 3D alta + sombras limpias
+		# CALIDAD — resolución 3D alta + filmic tonemap + niebla + sombras
 		Engine.max_fps = 0 if is_web else 30
 		if vp:
-			vp.scaling_3d_scale = 1.0 if is_web else 0.90
+			vp.scaling_3d_scale = 0.90 if is_web else 0.90
+		if env:
+			env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+			env.tonemap_exposure = 1.05
+			env.fog_enabled = true
 		if sun_light:
 			sun_light.shadow_enabled = true
 			sun_light.directional_shadow_max_distance = 65.0
@@ -1423,10 +1442,15 @@ func _update_gameplay_hud() -> void:
 	lap_label.text = "VUELTA %d/%d  (CP %d/%d)" % [_current_lap, _total_laps, _next_cp, max(_checkpoints.size(), 1)]
 	if _mode == GameMode.TIME_ATTACK:
 		time_label.text = "⏱ RESTANTE %s" % _fmt_time(_time_remaining)
-		time_label.add_theme_color_override("font_color", Color(1.0, 0.28, 0.20, 1.0) if _time_remaining < 10.0 else Color(0.35, 1.0, 0.62, 1.0))
+		var red_flag: int = 1 if _time_remaining < 10.0 else 0
+		if _hud_last_time_red != red_flag:
+			_hud_last_time_red = red_flag
+			time_label.add_theme_color_override("font_color", Color(1.0, 0.28, 0.20, 1.0) if red_flag == 1 else Color(0.35, 1.0, 0.62, 1.0))
 	else:
 		time_label.text = "TIEMPO %s" % _fmt_time(_total_race_time)
-		time_label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+		if _hud_last_time_red != 2:
+			_hud_last_time_red = 2
+			time_label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
 	best_label.text = "MEJOR %s" % ("--:--.--" if _best_lap > 9000.0 else _fmt_time(_best_lap))
 	drift_total_label.text = "DRIFT %d PTS" % car.total_drift_score
 

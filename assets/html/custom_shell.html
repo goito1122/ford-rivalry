@@ -204,7 +204,6 @@
 	<script>
 		const GODOT_CONFIG = $GODOT_CONFIG;
 		const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
-		const engine = new Engine(GODOT_CONFIG);
 
 		(function () {
 			const isMobileDevice = (
@@ -214,6 +213,18 @@
 				window.location.search.indexOf('mobile=1') !== -1
 			);
 			window.__FORD_IS_MOBILE = !!isMobileDevice;
+			// Cap effective DPR before Godot initializes WebGL2 canvas so HiDPI/Retina phones & 150%+ laptops don't melt fillrate.
+			try {
+				const rawDpr = Number(window.devicePixelRatio || 1);
+				const capDpr = isMobileDevice ? 1.25 : 1.5;
+				if (rawDpr > capDpr) {
+					Object.defineProperty(window, 'devicePixelRatio', {
+						get: function () { return capDpr; },
+						configurable: true
+					});
+				}
+			} catch (_e) {}
+			const engine = new Engine(GODOT_CONFIG);
 
 			const rotateOverlay = document.getElementById('rotate-overlay');
 			const fsBtn = document.getElementById('fs-btn');
