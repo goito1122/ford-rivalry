@@ -68,10 +68,22 @@ var _m_was_pressed: bool = false
 var _t_was_pressed: bool = false
 var _enter_was_pressed: bool = false
 var _f1_was_pressed: bool = false
+var _f2_was_pressed: bool = false
 var _perf_preset: int = 0  # 0 = ESTABLE 40 (Sombras), 1 = 60 FPS FIJOS, 2 = CALIDAD 30
 var _perf_names: Array[String] = ["ESTABLE 40", "60 FPS FIJOS", "CALIDAD 30"]
 var _perf_caps: Array[int] = [40, 60, 30]
 var _smooth_ms: float = 25.0
+
+# Radar Minimap + Mobile Touch Controls (shown ONLY on mobile/touchscreen!)
+var _radar_map: RaceRadarMap
+var _touch_controls: MobileTouchControls
+var _mobile_speed_bar: PanelContainer
+var _mob_lap_lbl: Label
+var _mob_gear_lbl: Label
+var _mob_spd_lbl: Label
+var _mob_nitro_bar: ProgressBar
+var _mob_cp_lbl: Label
+var _mob_time_lbl: Label
 
 # Dynamic Cameras & UI overlays
 var _cinematic_cam: Camera3D
@@ -183,12 +195,16 @@ func _apply_perf_preset(idx: int) -> void:
 	var vp := get_viewport()
 	var is_web: bool = OS.has_feature("web")
 	if _perf_preset == 0:
-		# ESTABLE 40 FPS FIJOS en PC (libre en navegador WebGL2)
+		# ESTABLE 40 FPS FIJOS en PC (libre en navegador WebGL2; sin sombras pesadas en móviles)
+		var mobile_flag: bool = false
+		var gs_m := get_node_or_null("/root/GameState")
+		if gs_m and gs_m.has_method("use_mobile_hud"):
+			mobile_flag = gs_m.use_mobile_hud()
 		Engine.max_fps = 0 if is_web else 40
 		if vp:
-			vp.scaling_3d_scale = 0.85 if is_web else 0.72
+			vp.scaling_3d_scale = (0.72 if mobile_flag else 0.85) if is_web else 0.72
 		if sun_light:
-			sun_light.shadow_enabled = true
+			sun_light.shadow_enabled = not (is_web and mobile_flag)
 			sun_light.directional_shadow_max_distance = 50.0
 		if car and car.camera:
 			car.camera.far = 420.0
@@ -493,6 +509,87 @@ func _build_cinematic_and_rule_ui() -> void:
 	_result_panel.visible = false
 	hud_layer.add_child(_result_panel)
 
+	# Circular Live Radar Minimap (Top-Left, NFS Mobile layout)
+	_radar_map = RaceRadarMap.new()
+	_radar_map.position = Vector2(20.0, 44.0)
+	_radar_map.size = Vector2(168.0, 168.0)
+	_radar_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_map.configure_track(
+		_track_info.get("radar_pts", []),
+		_track_info.get("shortcut_pts", []),
+		_track_info.get("accent", Color(0.0, 0.88, 1.0, 1.0))
+	)
+	hud_layer.add_child(_radar_map)
+
+	# Mobile-only Top-Center Compact Telemetry Bar (matches NFS Mobile screenshot!)
+	_mobile_speed_bar = PanelContainer.new()
+	_mobile_speed_bar.anchor_left = 0.5; _mobile_speed_bar.anchor_right = 0.5
+	_mobile_speed_bar.offset_left = -210; _mobile_speed_bar.offset_right = 210
+	_mobile_speed_bar.offset_top = 12; _mobile_speed_bar.offset_bottom = 86
+	_mobile_speed_bar.add_theme_stylebox_override("panel", _make_box_style(Color(0.03, 0.05, 0.10, 0.52), Color(0.32, 0.72, 1.0, 0.35), 12, 1))
+	var mvbox := VBoxContainer.new()
+	mvbox.add_theme_constant_override("separation", 2)
+	_mobile_speed_bar.add_child(mvbox)
+	var mrow := HBoxContainer.new()
+	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	mrow.add_theme_constant_override("separation", 18)
+	mvbox.add_child(mrow)
+	_mob_lap_lbl = Label.new()
+	_mob_lap_lbl.text = "1/3"
+	_mob_lap_lbl.add_theme_font_size_override("font_size", 16)
+	_mob_lap_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0, 0.95))
+	_mob_gear_lbl = Label.new()
+	_mob_gear_lbl.text = "M1"
+	_mob_gear_lbl.add_theme_font_size_override("font_size", 22)
+	_mob_gear_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.25, 1.0))
+	_mob_spd_lbl = Label.new()
+	_mob_spd_lbl.text = "000"
+	_mob_spd_lbl.add_theme_font_size_override("font_size", 32)
+	_mob_spd_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	var unit_l := Label.new()
+	unit_l.text = "km/h"
+	unit_l.add_theme_font_size_override("font_size", 11)
+	unit_l.add_theme_color_override("font_color", Color(0.70, 0.78, 0.90, 0.9))
+	_mob_cp_lbl = Label.new()
+	_mob_cp_lbl.text = "CP 1/8"
+	_mob_cp_lbl.add_theme_font_size_override("font_size", 15)
+	_mob_cp_lbl.add_theme_color_override("font_color", Color(0.32, 0.90, 1.0, 1.0))
+	_mob_time_lbl = Label.new()
+	_mob_time_lbl.text = "00:00.00"
+	_mob_time_lbl.add_theme_font_size_override("font_size", 14)
+	_mob_time_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45, 1.0))
+	mrow.add_child(_mob_lap_lbl); mrow.add_child(_mob_gear_lbl); mrow.add_child(_mob_spd_lbl)
+	mrow.add_child(unit_l); mrow.add_child(_mob_cp_lbl); mrow.add_child(_mob_time_lbl)
+	_mob_nitro_bar = ProgressBar.new()
+	_mob_nitro_bar.custom_minimum_size = Vector2(0, 7)
+	_mob_nitro_bar.show_percentage = false
+	_mob_nitro_bar.value = 100.0
+	_mob_nitro_bar.add_theme_stylebox_override("background", _make_box_style(Color(0.10, 0.14, 0.22, 0.90), Color(0, 0, 0, 0), 3, 0))
+	_mob_nitro_bar.add_theme_stylebox_override("fill", _make_box_style(Color(0.08, 0.86, 1.0, 1.0), Color(0, 0, 0, 0), 3, 0))
+	mvbox.add_child(_mob_nitro_bar)
+	_mobile_speed_bar.visible = false
+	hud_layer.add_child(_mobile_speed_bar)
+
+	# Mobile-only Multi-Touch Controls Overlay (<<, >>, Gas Pedal, Drift, Nitro, Camera, Reset, Menu)
+	_touch_controls = MobileTouchControls.new()
+	_touch_controls.cam_pressed.connect(func() -> void:
+		if car:
+			car._cam_mode = (car._cam_mode + 1) % 3
+	)
+	_touch_controls.reset_pressed.connect(func() -> void:
+		if car and _phase == RacePhase.RACING:
+			car.impact_occurred.emit("MANUAL_RESET", 0.0, 0.0)
+	)
+	_touch_controls.garage_pressed.connect(_return_to_garage)
+	_touch_controls.visible = false
+	hud_layer.add_child(_touch_controls)
+
+	# Ensure Intro Hint mentions touch tap too if mobile
+	var gs_ui := get_node_or_null("/root/GameState")
+	if gs_ui and gs_ui.use_mobile_hud():
+		_intro_skip.text = "Toca la pantalla para saltar a la salida"
+		_rev_hint_label.text = "¡Mantén el pedal derecho para acelerar el motor en la salida!"
+
 
 func _return_to_garage() -> void:
 	Engine.time_scale = 1.0
@@ -538,6 +635,8 @@ func _select_mode_and_start(gm: int) -> void:
 func _start_intro_cinematic() -> void:
 	Engine.time_scale = 1.0
 	_phase = RacePhase.INTRO
+	_menu_panel.visible = false
+	_result_panel.visible = false
 	_intro_time = 0.0
 	_countdown_time = 3.05
 	_last_countdown_num = 4
@@ -593,11 +692,25 @@ func _begin_countdown() -> void:
 
 
 func _set_gameplay_hud_visible(vis: bool) -> void:
-	top_bar.visible = vis
-	analytics_panel.visible = vis
-	cluster_panel.visible = vis
-	controls_panel.visible = vis
+	var gs := get_node_or_null("/root/GameState")
+	var mob: bool = gs != null and gs.use_mobile_hud()
+	if _radar_map:
+		_radar_map.visible = vis
+	if _touch_controls:
+		_touch_controls.visible = vis and mob
+		if not (vis and mob):
+			_touch_controls.clear_all_touches()
+	if _mobile_speed_bar:
+		_mobile_speed_bar.visible = vis and mob
+	# On Mobile, use clean NFS-Mobile HUD without bulky desktop keyboard panels!
+	top_bar.visible = vis and (not mob)
+	analytics_panel.visible = vis and (not mob)
+	cluster_panel.visible = vis and (not mob)
+	controls_panel.visible = vis and (not mob)
 	_health_panel.visible = vis
+	if fps_label:
+		fps_label.position.x = 74.0 if mob else 16.0
+		fps_label.visible = vis and (not mob)
 
 
 func _show_banner(txt: String, col: Color, duration: float = 2.0) -> void:
@@ -815,6 +928,31 @@ func _process(delta: float) -> void:
 	var cap_fps: int = _perf_caps[_perf_preset]
 	fps_label.text = "FPS: %d/%d (%.1f ms)  |  Perfil: %s [F1]  |  GT 610" % [cur_fps, cap_fps, _smooth_ms, _perf_names[_perf_preset]]
 
+	# F2 toggles Mobile Touch HUD preview cleanly on PC too!
+	var f2_now: bool = Input.is_physical_key_pressed(KEY_F2)
+	if f2_now and not _f2_was_pressed:
+		_f2_was_pressed = true
+		var gs_t := get_node_or_null("/root/GameState")
+		if gs_t:
+			gs_t.force_mobile_hud = not gs_t.force_mobile_hud
+			if _phase in [RacePhase.COUNTDOWN, RacePhase.RACING]:
+				_set_gameplay_hud_visible(true)
+			_show_banner("MODO TÁCTIL MÓVIL: %s [F2]" % ("ACTIVO" if gs_t.use_mobile_hud() else "DESACTIVADO"), Color(0.28, 0.92, 1.0, 1.0), 1.6)
+	elif not f2_now:
+		_f2_was_pressed = false
+
+	# Pipe active multi-touch controls directly into the car!
+	if _touch_controls and _touch_controls.visible:
+		car.touch_throttle = _touch_controls.touch_throttle
+		car.touch_steer = _touch_controls.touch_steer
+		car.touch_handbrake = _touch_controls.touch_handbrake
+		car.touch_nitro = _touch_controls.touch_nitro
+	else:
+		car.touch_throttle = 0.0
+		car.touch_steer = 0.0
+		car.touch_handbrake = false
+		car.touch_nitro = false
+
 	# F1 cycles FPS stability presets live!
 	var f1_now: bool = Input.is_physical_key_pressed(KEY_F1)
 	if f1_now and not _f1_was_pressed:
@@ -936,6 +1074,13 @@ func _update_result_orbit(dt: float) -> void:
 		_enter_was_pressed = false
 
 
+func _input(event: InputEvent) -> void:
+	if _phase == RacePhase.INTRO and _intro_time > 0.30:
+		if (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed):
+			_begin_countdown()
+			get_viewport().set_input_as_handled()
+
+
 func _update_intro_flyover(delta: float) -> void:
 	_intro_time += delta
 	var skip_now: bool = (
@@ -1049,6 +1194,20 @@ func _update_gameplay_hud() -> void:
 			fill_st.bg_color = Color(1.0, 0.68, 0.16, 1.0)
 		else:
 			fill_st.bg_color = Color(1.0, 0.22, 0.18, 1.0)
+
+	# Live Circular Radar Minimap update
+	if _radar_map and _radar_map.visible and car:
+		var cp_pos: Vector3 = _checkpoints[_next_cp] if _next_cp < _checkpoints.size() else Vector3.ZERO
+		_radar_map.update_car_state(car.global_position, car.global_transform.basis.z, cp_pos, _next_cp < _checkpoints.size())
+
+	# Mobile Top-Center Telemetry update
+	if _mobile_speed_bar and _mobile_speed_bar.visible:
+		_mob_lap_lbl.text = "%d/%d" % [_current_lap, _total_laps]
+		_mob_gear_lbl.text = "M%s" % car.gear_text
+		_mob_spd_lbl.text = "%03d" % int(round(car.speed_kmh))
+		_mob_nitro_bar.value = car.nitro
+		_mob_cp_lbl.text = "CP %d/%d" % [_next_cp, max(_checkpoints.size(), 1)]
+		_mob_time_lbl.text = _fmt_time(_time_remaining if _mode == GameMode.TIME_ATTACK else _total_race_time)
 
 	# Top Race Bar
 	lap_label.text = "VUELTA %d/%d  (CP %d/%d)" % [_current_lap, _total_laps, _next_cp, max(_checkpoints.size(), 1)]

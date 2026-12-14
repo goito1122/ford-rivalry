@@ -18,9 +18,18 @@ func _ready() -> void:
 		Engine.max_fps = 35
 
 	var bg := ColorRect.new()
-	bg.color = Color(0.01, 0.01, 0.02, 1.0)
+	bg.color = Color(0.02, 0.03, 0.06, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+
+	# Always display cover artwork underneath video so mobile/slow WebGL decoders NEVER flash solid grey!
+	var art := TextureRect.new()
+	art.texture = load(COVER_PATH)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.modulate = Color(0.75, 0.78, 0.86, 1.0)
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(art)
 
 	# Load Ogg Theora intro video cleanly
 	var stream: VideoStream = null
@@ -42,14 +51,6 @@ func _ready() -> void:
 		_video_player.finished.connect(_go_next)
 		add_child(_video_player)
 		_video_player.play()
-	else:
-		var art := TextureRect.new()
-		art.texture = load(COVER_PATH)
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.modulate = Color(0.45, 0.45, 0.50, 1.0)
-		art.set_anchors_preset(Control.PRESET_FULL_RECT)
-		add_child(art)
 
 	# Sleek minimal bottom loading strip so 92% of the intro video stays completely clean!
 	var strip := ColorRect.new()
@@ -131,6 +132,12 @@ func _process(delta: float) -> void:
 		or Input.is_physical_key_pressed(KEY_SPACE)
 	):
 		_go_next()
+
+
+func _input(event: InputEvent) -> void:
+	if _elapsed > 0.35 and not _transitioning:
+		if (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed):
+			_go_next()
 
 
 func _go_next() -> void:

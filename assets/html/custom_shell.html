@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="theme-color" content="#050812">
+	<title>$GODOT_PROJECT_NAME</title>
+	<style>
+		* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+		html, body, #canvas {
+			margin: 0;
+			padding: 0;
+			border: 0;
+			width: 100%;
+			height: 100%;
+			background: #050812;
+			overflow: hidden;
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+		}
+		#canvas { display: block; outline: none; }
+
+		/* Custom Ford Rivalry Preloader (NEVER flat grey #242424!) */
+		#status {
+			position: fixed;
+			inset: 0;
+			background: radial-gradient(circle at 50% 35%, #16223a 0%, #070b15 65%, #03050a 100%);
+			display: flex;
+			flex-direction: column;
+			justify-content: center;
+			align-items: center;
+			padding: 20px;
+			z-index: 20;
+			color: #f4f7ff;
+		}
+		#status-splash {
+			max-width: min(520px, 84vw);
+			max-height: 46vh;
+			border-radius: 14px;
+			box-shadow: 0 18px 48px rgba(0, 175, 255, 0.22);
+			border: 1px solid rgba(56, 189, 248, 0.35);
+			object-fit: cover;
+			margin-bottom: 22px;
+		}
+		#status-splash.show-image--false { display: none; }
+		#loader-title {
+			font-size: clamp(18px, 3vw, 26px);
+			font-weight: 800;
+			letter-spacing: 2px;
+			color: #ffffff;
+			text-shadow: 0 2px 14px rgba(0, 200, 255, 0.45);
+			margin-bottom: 6px;
+			text-align: center;
+		}
+		#loader-sub {
+			font-size: clamp(12px, 2vw, 15px);
+			color: #fbbf24;
+			margin-bottom: 14px;
+			text-align: center;
+		}
+		#progress-wrap {
+			width: min(440px, 80vw);
+			height: 12px;
+			background: rgba(255, 255, 255, 0.10);
+			border-radius: 999px;
+			overflow: hidden;
+			border: 1px solid rgba(56, 189, 248, 0.45);
+		}
+		#progress-fill {
+			width: 4%;
+			height: 100%;
+			background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 55%, #f59e0b 100%);
+			border-radius: 999px;
+			transition: width 0.16s ease-out;
+		}
+		#status-progress { display: none; }
+		#status-notice {
+			display: none;
+			margin-top: 16px;
+			max-width: min(480px, 88vw);
+			background: rgba(127, 29, 29, 0.85);
+			border: 1px solid #ef4444;
+			border-radius: 10px;
+			padding: 12px 16px;
+			font-size: 14px;
+			line-height: 1.45;
+			text-align: center;
+		}
+
+		/* Mobile Landscape ("echado") prompt overlay when phone is held vertically */
+		#rotate-overlay {
+			display: none;
+			position: fixed;
+			inset: 0;
+			background: rgba(4, 7, 16, 0.96);
+			backdrop-filter: blur(8px);
+			z-index: 40;
+			flex-direction: column;
+			justify-content: center;
+			align-items: center;
+			padding: 24px;
+			text-align: center;
+			color: #f8fafc;
+		}
+		#rotate-icon {
+			width: 56px;
+			height: 92px;
+			border: 3px solid #38bdf8;
+			border-radius: 12px;
+			position: relative;
+			margin-bottom: 22px;
+			box-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
+			animation: tiltPhone 2.1s ease-in-out infinite;
+		}
+		#rotate-icon::after {
+			content: '';
+			width: 16px;
+			height: 4px;
+			background: #fbbf24;
+			border-radius: 2px;
+			position: absolute;
+			bottom: 7px;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+		@keyframes tiltPhone {
+			0%, 20% { transform: rotate(0deg); }
+			55%, 85% { transform: rotate(-90deg); }
+			100% { transform: rotate(0deg); }
+		}
+		#rotate-title {
+			font-size: 20px;
+			font-weight: 800;
+			letter-spacing: 1px;
+			color: #38bdf8;
+			margin-bottom: 8px;
+		}
+		#rotate-desc {
+			font-size: 14px;
+			color: #cbd5e1;
+			max-width: 320px;
+			line-height: 1.45;
+			margin-bottom: 20px;
+		}
+		#fs-btn {
+			background: linear-gradient(135deg, #f59e0b, #ea580c);
+			color: #0b0f19;
+			border: none;
+			border-radius: 10px;
+			padding: 13px 22px;
+			font-size: 15px;
+			font-weight: 800;
+			cursor: pointer;
+			box-shadow: 0 6px 20px rgba(245, 158, 11, 0.35);
+		}
+		/* Subtle corner fullscreen chip ONLY on mobile landscape (bottom-center open asphalt zone) */
+		#mobile-fs-chip {
+			display: none;
+			position: fixed;
+			bottom: 10px;
+			left: 50%;
+			transform: translateX(-50%);
+			z-index: 15;
+			background: rgba(8, 13, 25, 0.72);
+			border: 1px solid rgba(56, 189, 248, 0.50);
+			color: #e2e8f0;
+			border-radius: 999px;
+			padding: 5px 14px;
+			font-size: 11px;
+			font-weight: 700;
+			cursor: pointer;
+		}
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas">Tu navegador no soporta HTML5 Canvas / WebGL2.</canvas>
+
+	<noscript>Activa JavaScript para jugar Ford: Rivalry Unleashed.</noscript>
+
+	<div id="status">
+		<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="Ford: Rivalry Unleashed">
+		<div id="loader-title">FORD: RIVALRY UNLEASHED</div>
+		<div id="loader-sub">Iniciando motor WebGL2...</div>
+		<div id="progress-wrap"><div id="progress-fill"></div></div>
+		<progress id="status-progress"></progress>
+		<div id="status-notice"></div>
+	</div>
+
+	<div id="rotate-overlay">
+		<div id="rotate-icon"></div>
+		<div id="rotate-title">GIRA TU CELULAR EN HORIZONTAL (ECHADO)</div>
+		<div id="rotate-desc">Para disfrutar de los circuitos y los controles táctiles de carrera, coloca tu teléfono en posición horizontal.</div>
+		<button id="fs-btn" type="button">PANTALLA COMPLETA HORIZONTAL</button>
+	</div>
+
+	<button id="mobile-fs-chip" type="button">[ ] Pantalla Completa</button>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+		const GODOT_CONFIG = $GODOT_CONFIG;
+		const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+		const engine = new Engine(GODOT_CONFIG);
+
+		(function () {
+			const isMobileDevice = (
+				('ontouchstart' in window) ||
+				(navigator.maxTouchPoints > 0) ||
+				/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+				window.location.search.indexOf('mobile=1') !== -1
+			);
+			window.__FORD_IS_MOBILE = !!isMobileDevice;
+
+			const rotateOverlay = document.getElementById('rotate-overlay');
+			const fsBtn = document.getElementById('fs-btn');
+			const fsChip = document.getElementById('mobile-fs-chip');
+			const canvasEl = document.getElementById('canvas');
+
+			function updateOrientationUI() {
+				if (!isMobileDevice) {
+					rotateOverlay.style.display = 'none';
+					fsChip.style.display = 'none';
+					return;
+				}
+				const isPortrait = window.innerHeight > window.innerWidth;
+				rotateOverlay.style.display = isPortrait ? 'flex' : 'none';
+				const inFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+				fsChip.style.display = (!isPortrait && !inFs) ? 'block' : 'none';
+				if (!isPortrait && canvasEl) {
+					canvasEl.focus();
+				}
+			}
+
+			async function enterLandscapeFullscreen() {
+				const rootEl = document.documentElement;
+				try {
+					if (rootEl.requestFullscreen) {
+						await rootEl.requestFullscreen();
+					} else if (rootEl.webkitRequestFullscreen) {
+						rootEl.webkitRequestFullscreen();
+					}
+				} catch (_e) {}
+				try {
+					if (screen.orientation && screen.orientation.lock) {
+						await screen.orientation.lock('landscape');
+					}
+				} catch (_e) {}
+				updateOrientationUI();
+			}
+
+			fsBtn.addEventListener('click', enterLandscapeFullscreen);
+			fsChip.addEventListener('click', enterLandscapeFullscreen);
+			window.addEventListener('resize', updateOrientationUI);
+			window.addEventListener('orientationchange', () => setTimeout(updateOrientationUI, 120));
+			document.addEventListener('fullscreenchange', updateOrientationUI);
+			updateOrientationUI();
+
+			const statusOverlay = document.getElementById('status');
+			const statusProgress = document.getElementById('status-progress');
+			const statusNotice = document.getElementById('status-notice');
+			const loaderSub = document.getElementById('loader-sub');
+			const progressFill = document.getElementById('progress-fill');
+
+			let initializing = true;
+
+			function setStatusMode(mode) {
+				if (!initializing) return;
+				if (mode === 'hidden') {
+					statusOverlay.style.opacity = '0';
+					statusOverlay.style.transition = 'opacity 0.25s ease';
+					setTimeout(() => {
+						if (statusOverlay && statusOverlay.parentNode) statusOverlay.remove();
+					}, 260);
+					initializing = false;
+					return;
+				}
+				statusOverlay.style.visibility = 'visible';
+				if (mode === 'notice') {
+					statusNotice.style.display = 'block';
+					progressFill.parentElement.style.display = 'none';
+				}
+			}
+
+			function displayFailureNotice(err) {
+				console.error(err);
+				const msg = (err instanceof Error) ? err.message : (typeof err === 'string' ? err : 'Error al iniciar WebGL2.');
+				loaderSub.textContent = 'No se pudo iniciar el juego en este navegador';
+				statusNotice.textContent = msg + ' (Intenta usar Chrome/Edge/Safari actualizado con WebGL 2 activo).';
+				setStatusMode('notice');
+				initializing = false;
+			}
+
+			const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+			if (missing.length !== 0) {
+				displayFailureNotice('Faltan funciones requeridas: ' + missing.join(', '));
+			} else {
+				setStatusMode('progress');
+				engine.startGame({
+					onProgress: function (current, total) {
+						if (current > 0 && total > 0) {
+							const pct = Math.min(100, Math.round((current / total) * 100));
+							const curMb = (current / 1048576).toFixed(1);
+							const totMb = (total / 1048576).toFixed(1);
+							progressFill.style.width = Math.max(5, pct) + '%';
+							loaderSub.textContent = `Cargando circuitos y 3 Ford (${pct}% • ${curMb} / ${totMb} MB)...`;
+							statusProgress.value = current;
+							statusProgress.max = total;
+						} else {
+							loaderSub.textContent = 'Preparando motor 3D WebGL2...';
+						}
+					},
+				}).then(() => {
+					progressFill.style.width = '100%';
+					loaderSub.textContent = '¡Listo! Arrancando motores...';
+					setStatusMode('hidden');
+				}, displayFailureNotice);
+			}
+		}());
+	</script>
+</body>
+</html>

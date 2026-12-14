@@ -12,10 +12,37 @@ var selected_track_id: String = "sunset_canyon"
 var selected_mode: int = 0
 var perf_preset: int = 0  # 0 = ESTABLE 40, 1 = 60 FPS FIJOS, 2 = CALIDAD 30
 var launch_from_garage: bool = false
+var is_mobile_device: bool = false
+var force_mobile_hud: bool = false
 
 
 func _ready() -> void:
+	_detect_mobile_environment()
 	_load_profiles()
+
+
+func _detect_mobile_environment() -> void:
+	is_mobile_device = (
+		OS.has_feature("mobile")
+		or OS.has_feature("web_android")
+		or OS.has_feature("web_ios")
+		or DisplayServer.is_touchscreen_available()
+	)
+	if OS.has_feature("web"):
+		var res = JavaScriptBridge.eval(
+			"((typeof window !== 'undefined') && (window.__FORD_IS_MOBILE === true || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.location.search.indexOf('mobile=1') !== -1)) ? 1 : 0",
+			true
+		)
+		if int(res) == 1 or str(res) == "true":
+			is_mobile_device = true
+
+
+func use_mobile_hud() -> bool:
+	if not is_mobile_device and OS.has_feature("web"):
+		var res = JavaScriptBridge.eval("(typeof window !== 'undefined' && (window.__FORD_IS_MOBILE === true || window.location.search.indexOf('mobile=1') !== -1)) ? 1 : 0", true)
+		if int(res) == 1:
+			is_mobile_device = true
+	return is_mobile_device or force_mobile_hud
 
 
 func _hash_pw(pw: String) -> String:

@@ -204,7 +204,7 @@ func _on_submit() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not _showing_login:
-		if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed):
+		if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
 			_showing_login = true
 			_prompt_lbl.visible = false
 			_dim_bg.visible = true

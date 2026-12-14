@@ -62,6 +62,12 @@ var total_drift_score: int = 0
 var dominant_surface: String = "ASPHALT"
 var tire_telemetry: Dictionary = {}
 
+# Mobile touch input overrides (merged cleanly with keyboard in _physics_process)
+var touch_throttle: float = 0.0
+var touch_steer: float = 0.0
+var touch_handbrake: bool = false
+var touch_nitro: bool = false
+
 # Lightweight procedural V8, tire, crash & countdown audio
 var _audio_player: AudioStreamPlayer
 var _audio_playback: AudioStreamGeneratorPlayback
@@ -322,6 +328,8 @@ func _setup_procedural_audio() -> void:
 	gen.buffer_length = 0.10
 	_audio_player.stream = gen
 	_audio_player.volume_db = -15.0
+	# Force STREAM playback type on WebGL2 so AudioStreamGenerator never tries Sample mode!
+	_audio_player.set("playback_type", AudioServer.PLAYBACK_TYPE_STREAM)
 	add_child(_audio_player)
 	_audio_player.play()
 	_audio_playback = _audio_player.get_stream_playback() as AudioStreamGeneratorPlayback
@@ -388,7 +396,7 @@ func _physics_process(delta: float) -> void:
 	# Locked on starting grid or post-race / wrecked state
 	if not controls_enabled or is_wrecked:
 		var rev_in: float = 0.0
-		if not is_wrecked and (Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)):
+		if not is_wrecked and (Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or touch_throttle > 0.1):
 			rev_in = 1.0
 		rev_on_grid = move_toward(rev_on_grid, rev_in, delta * 3.5)
 		engine_force = 0.0
@@ -407,20 +415,22 @@ func _physics_process(delta: float) -> void:
 		_fill_engine_audio()
 		return
 
-	var throttle_in: float = 0.0
+	var throttle_in: float = touch_throttle
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 		throttle_in += 1.0
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 		throttle_in -= 1.0
+	throttle_in = clampf(throttle_in, -1.0, 1.0)
 
-	var steer_in: float = 0.0
+	var steer_in: float = touch_steer
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
 		steer_in += 1.0
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 		steer_in -= 1.0
+	steer_in = clampf(steer_in, -1.0, 1.0)
 
-	var handbrake: bool = Input.is_physical_key_pressed(KEY_SPACE)
-	var wants_nitro: bool = Input.is_physical_key_pressed(KEY_SHIFT) and throttle_in > 0.0
+	var handbrake: bool = Input.is_physical_key_pressed(KEY_SPACE) or touch_handbrake
+	var wants_nitro: bool = (Input.is_physical_key_pressed(KEY_SHIFT) or touch_nitro) and throttle_in > 0.0
 
 	var r_pressed: bool = Input.is_physical_key_pressed(KEY_R)
 	if r_pressed and not _r_was_pressed:

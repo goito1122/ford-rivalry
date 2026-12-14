@@ -7,6 +7,8 @@ config_version=5
 
 config/name="Ford: Rivalry Unleashed"
 run/main_scene="res://scenes/boot_splash.tscn"
+boot_splash/image="res://assets/ui/boot_splash.png"
+boot_splash/bg_color=Color(0.02, 0.03, 0.07, 1)
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [autoload]
@@ -18,7 +20,7 @@ GameState="*res://scripts/game_state.gd"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/aspect="expand"
 window/vsync/vsync_mode=0
 
 [physics]
@@ -36,3 +38,4 @@ lights_and_shadows/directional_shadow/size=512
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0
 anti_aliasing/quality/msaa_3d=0
 textures/vram_compression/import_s3tc_bptc=true
+textures/vram_compression/import_etc2_astc=true

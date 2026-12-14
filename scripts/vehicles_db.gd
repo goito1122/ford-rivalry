@@ -182,6 +182,8 @@ const TRACKS: Dictionary = {
 		"sec_l0": Vector3(258.0, 15.0, 20.0),
 		"sec_l1": Vector3(235.0, 13.0, 145.0),
 		"safety_center": Vector3(115.0, -14.0, -35.0),
+		"radar_pts": [Vector2(0.0,-75.0),Vector2(1.4,-40.0),Vector2(0.0,0.0),Vector2(-4.1,46.6),Vector2(0.0,95.0),Vector2(15.6,128.0),Vector2(38.3,160.4),Vector2(65.0,185.0),Vector2(96.3,200.2),Vector2(131.5,207.6),Vector2(165.0,205.0),Vector2(197.0,190.2),Vector2(227.4,165.4),Vector2(250.0,135.0),Vector2(262.6,98.3),Vector2(267.4,56.1),Vector2(265.0,15.0),Vector2(249.4,-22.8),Vector2(226.7,-59.4),Vector2(215.0,-95.0),Vector2(229.3,-129.8),Vector2(254.6,-163.5),Vector2(265.0,-195.0),Vector2(247.8,-226.9),Vector2(215.6,-256.5),Vector2(180.0,-275.0),Vector2(143.1,-277.2),Vector2(103.0,-268.3),Vector2(65.0,-255.0),Vector2(28.0,-238.1),Vector2(-6.7,-216.9),Vector2(-30.0,-195.0),Vector2(-35.5,-173.3),Vector2(-29.5,-151.1),Vector2(-22.0,-130.0),Vector2(-14.9,-111.7),Vector2(-6.2,-94.4)],
+		"shortcut_pts": [Vector2(224.0,-72.0),Vector2(188.0,-132.0),Vector2(166.0,-198.0),Vector2(148.0,-270.0)],
 	},
 	"neon_harbor": {
 		"id": "neon_harbor",
@@ -205,5 +207,7 @@ const TRACKS: Dictionary = {
 		"sec_l0": Vector3(-165.0, 16.0, 235.0),
 		"sec_l1": Vector3(-285.0, 12.0, 45.0),
 		"safety_center": Vector3(-150.0, -14.0, 0.0),
+		"radar_pts": [Vector2(0.0,-75.0),Vector2(1.1,-38.4),Vector2(0.0,0.0),Vector2(2.8,45.9),Vector2(0.0,95.0),Vector2(-9.6,130.0),Vector2(-24.3,165.6),Vector2(-45.0,195.0),Vector2(-73.9,217.4),Vector2(-108.9,233.7),Vector2(-145.0,240.0),Vector2(-183.0,234.1),Vector2(-222.0,218.1),Vector2(-255.0,195.0),Vector2(-281.1,163.5),Vector2(-301.1,124.8),Vector2(-310.0,85.0),Vector2(-299.3,46.1),Vector2(-277.4,6.1),Vector2(-265.0,-35.0),Vector2(-277.2,-79.1),Vector2(-298.9,-124.3),Vector2(-305.0,-165.0),Vector2(-282.4,-202.6),Vector2(-244.3,-235.7),Vector2(-205.0,-255.0),Vector2(-167.9,-253.7),Vector2(-129.6,-238.5),Vector2(-95.0,-220.0),Vector2(-64.7,-201.1),Vector2(-38.1,-178.9),Vector2(-18.0,-155.0),Vector2(-7.0,-129.3),Vector2(-2.5,-101.9)],
+		"shortcut_pts": [Vector2(-296.0,-196.0),Vector2(-202.0,-212.0),Vector2(-118.0,-196.0),Vector2(-48.0,-182.0)],
 	},
 }
