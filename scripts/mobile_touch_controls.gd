@@ -6,7 +6,7 @@ extends Control
 
 signal cam_pressed()
 signal reset_pressed()
-signal garage_pressed()
+signal menu_pressed()
 
 var touch_throttle: float = 0.0
 var touch_steer: float = 0.0
@@ -16,8 +16,9 @@ var touch_nitro: bool = false
 var _active_touches: Dictionary = {}  # finger_id -> button_id
 var _pressed_counts: Dictionary = {
 	"left": 0, "right": 0, "gas": 0, "brake": 0, "drift": 0, "nitro": 0,
-	"cam": 0, "reset": 0, "garage": 0,
+	"cam": 0, "reset": 0, "menu": 0,
 }
+var _resume_ignore_until_msec: int = 0
 
 
 func _ready() -> void:
@@ -31,23 +32,50 @@ func _notification(what: int) -> void:
 		queue_redraw()
 
 
+func _get_touch_scale() -> float:
+	var gs := get_node_or_null("/root/GameState")
+	if gs and "touch_scale" in gs:
+		return clampf(float(gs.touch_scale), 0.80, 1.25)
+	return 1.0
+
+
 func _button_defs() -> Array:
 	var vp_sz: Vector2 = get_viewport_rect().size
 	var w: float = vp_sz.x if vp_sz.x > 100.0 else (size.x if size.x > 100.0 else 1280.0)
 	var h: float = vp_sz.y if vp_sz.y > 100.0 else (size.y if size.y > 100.0 else 720.0)
+	var s: float = _get_touch_scale()
+	var d_steer: float = 146.0 * s
+	var gap_steer: float = 24.0 * s
+	var y_steer: float = h - 34.0 - d_steer
+	var w_gas: float = 116.0 * s
+	var h_gas: float = 190.0 * s
+	var d_nitro: float = 128.0 * s
+	var d_drift: float = 124.0 * s
+	var w_brk: float = 108.0 * s
+	var h_brk: float = 106.0 * s
+	var x_gas: float = w - 34.0 - w_gas
+	var y_gas: float = h - 30.0 - h_gas
+	var x_nitro: float = x_gas + (w_gas - d_nitro) * 0.5
+	var y_nitro: float = y_gas - 24.0 * s - d_nitro
+	var x_drift: float = x_gas - 20.0 * s - d_drift
+	var y_drift: float = h - 34.0 - d_drift
+	var x_brk: float = x_drift - 20.0 * s - w_brk
+	var y_brk: float = h - 34.0 - h_brk
+	var d_menu: float = 56.0 * clampf(s, 0.85, 1.18)
+	var d_util: float = 54.0 * clampf(s, 0.85, 1.18)
 	return [
-		# Bottom-Left large circular steering buttons (<< and >>) with comfortable thumb spacing
-		{"id": "left",  "shape": "circle", "rect": Rect2(34.0, h - 180.0, 146.0, 146.0)},
-		{"id": "right", "shape": "circle", "rect": Rect2(204.0, h - 180.0, 146.0, 146.0)},
-		# Bottom-Right: wide Gas pedal, BIG circular Nitro ball above it, large Drift ball & Brake pad
-		{"id": "gas",   "shape": "rrect",  "rect": Rect2(w - 150.0, h - 220.0, 116.0, 190.0)},
-		{"id": "nitro", "shape": "circle", "rect": Rect2(w - 156.0, h - 372.0, 128.0, 128.0)},
-		{"id": "drift", "shape": "circle", "rect": Rect2(w - 294.0, h - 158.0, 124.0, 124.0)},
-		{"id": "brake", "shape": "rrect",  "rect": Rect2(w - 422.0, h - 140.0, 108.0, 106.0)},
-		# Top-Left radar side utility icons (bigger touch targets next to radar)
-		{"id": "garage", "shape": "circle", "rect": Rect2(18.0, 12.0, 56.0, 56.0)},
-		{"id": "cam",    "shape": "circle", "rect": Rect2(200.0, 82.0, 54.0, 54.0)},
-		{"id": "reset",  "shape": "circle", "rect": Rect2(200.0, 148.0, 54.0, 54.0)},
+		# Bottom-Left large circular steering buttons (<< and >>) anchored safely
+		{"id": "left",  "shape": "circle", "rect": Rect2(34.0, y_steer, d_steer, d_steer)},
+		{"id": "right", "shape": "circle", "rect": Rect2(34.0 + d_steer + gap_steer, y_steer, d_steer, d_steer)},
+		# Bottom-Right: wide Gas pedal, BIG circular Nitro ball above it, Drift ball & Brake pad
+		{"id": "gas",   "shape": "rrect",  "rect": Rect2(x_gas, y_gas, w_gas, h_gas)},
+		{"id": "nitro", "shape": "circle", "rect": Rect2(x_nitro, y_nitro, d_nitro, d_nitro)},
+		{"id": "drift", "shape": "circle", "rect": Rect2(x_drift, y_drift, d_drift, d_drift)},
+		{"id": "brake", "shape": "rrect",  "rect": Rect2(x_brk, y_brk, w_brk, h_brk)},
+		# Top-Left utility icons (Menu / Camera / Reset) avoiding radar overlap
+		{"id": "menu",  "shape": "circle", "rect": Rect2(18.0, 12.0, d_menu, d_menu)},
+		{"id": "cam",   "shape": "circle", "rect": Rect2(200.0, 82.0, d_util, d_util)},
+		{"id": "reset", "shape": "circle", "rect": Rect2(200.0, 82.0 + d_util + 12.0, d_util, d_util)},
 	]
 
 
@@ -89,17 +117,27 @@ func _trigger_tap_action(bid: String) -> void:
 		cam_pressed.emit()
 	elif bid == "reset":
 		reset_pressed.emit()
-	elif bid == "garage":
-		garage_pressed.emit()
+	elif bid == "menu":
+		menu_pressed.emit()
+		clear_all_touches()
+
+
+func set_resume_guard(delay_ms: int = 180) -> void:
+	_resume_ignore_until_msec = Time.get_ticks_msec() + maxi(delay_ms, 0)
 
 
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or (is_inside_tree() and get_tree().paused):
 		return
+	var guarded: bool = Time.get_ticks_msec() < _resume_ignore_until_msec
 	if event is InputEventScreenTouch:
 		var ev := event as InputEventScreenTouch
 		var bid: String = _hit_test(ev.position)
 		if ev.pressed:
+			if guarded:
+				if bid != "":
+					get_viewport().set_input_as_handled()
+				return
 			if bid != "":
 				_active_touches[ev.index] = bid
 				_trigger_tap_action(bid)
@@ -111,6 +149,8 @@ func _input(event: InputEvent) -> void:
 				_recompute_outputs()
 				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
+		if guarded:
+			return
 		var evd := event as InputEventScreenDrag
 		if _active_touches.has(evd.index):
 			var bid: String = _hit_test(evd.position)
@@ -124,11 +164,16 @@ func _input(event: InputEvent) -> void:
 		# Allows desktop preview/testing when ?mobile=1 or F2 is active
 		var evm := event as InputEventMouseButton
 		var bid: String = _hit_test(evm.position)
-		if evm.pressed and bid != "":
-			_active_touches[999] = bid
-			_trigger_tap_action(bid)
-			_recompute_outputs()
-			get_viewport().set_input_as_handled()
+		if evm.pressed:
+			if guarded:
+				if bid != "":
+					get_viewport().set_input_as_handled()
+				return
+			if bid != "":
+				_active_touches[999] = bid
+				_trigger_tap_action(bid)
+				_recompute_outputs()
+				get_viewport().set_input_as_handled()
 		elif not evm.pressed and _active_touches.has(999):
 			_active_touches.erase(999)
 			_recompute_outputs()
@@ -244,6 +289,6 @@ func _draw() -> void:
 		elif bid == "reset":
 			draw_arc(c, 13.0, 0.4, TAU - 0.6, 20, ic, 3.0, true)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(14, -4), c + Vector2(6, -10), c + Vector2(5, 1)]), ic)
-		elif bid == "garage":
+		elif bid == "menu":
 			for oy in [-8.0, 0.0, 8.0]:
 				draw_line(c + Vector2(-12, oy), c + Vector2(12, oy), ic, 3.2, true)

@@ -10,11 +10,18 @@ var remembered_user: String = ""
 var selected_vehicle_id: String = "mustang_dark_horse"
 var selected_track_id: String = "sunset_canyon"
 var selected_mode: int = 0
-var perf_preset: int = 0  # 0 = ESTABLE 40, 1 = 60 FPS FIJOS, 2 = CALIDAD 30
+var perf_preset: int = 0  # 0 = FLUJO 60, 1 = TURBO 60+, 2 = CALIDAD 30
 var launch_from_garage: bool = false
 var is_mobile_device: bool = false
 var force_mobile_hud: bool = false
 var preloaded_race_assets: Dictionary = {}
+
+# Persistent audio & control settings (safe defaults for backward compatibility)
+var audio_muted: bool = false
+var master_volume: float = 1.0
+var sfx_volume: float = 1.0
+var steer_sensitivity: float = 1.0
+var touch_scale: float = 1.0
 
 
 func clear_preloaded_race_assets() -> void:
@@ -24,6 +31,7 @@ func clear_preloaded_race_assets() -> void:
 func _ready() -> void:
 	_detect_mobile_environment()
 	_load_profiles()
+	apply_audio_settings()
 
 
 func _detect_mobile_environment() -> void:
@@ -83,7 +91,15 @@ func _load_profiles() -> void:
 			if parsed is Dictionary:
 				profiles = parsed.get("profiles", {})
 				remembered_user = str(parsed.get("remembered_user", ""))
-				perf_preset = int(parsed.get("perf_preset", 0))
+				perf_preset = clampi(int(parsed.get("perf_preset", 0)), 0, 2)
+				var cfg = parsed.get("settings", {})
+				if cfg is Dictionary:
+					audio_muted = bool(cfg.get("audio_muted", false))
+					master_volume = clampf(float(cfg.get("master_volume", 1.0)), 0.0, 1.0)
+					sfx_volume = clampf(float(cfg.get("sfx_volume", 1.0)), 0.0, 1.0)
+					steer_sensitivity = clampf(float(cfg.get("steer_sensitivity", 1.0)), 0.60, 1.50)
+					touch_scale = clampf(float(cfg.get("touch_scale", 1.0)), 0.80, 1.25)
+					force_mobile_hud = bool(cfg.get("force_mobile_hud", false))
 	# Ensure default showcase pilot RACER_FORD exists & all existing profiles have the newly unlocked Ford Trio!
 	if not profiles.has("RACER_FORD"):
 		profiles["RACER_FORD"] = _make_new_profile("RACER_FORD", _hash_pw("1234"), 145300, 550, 24)
@@ -99,11 +115,45 @@ func _load_profiles() -> void:
 	_save_profiles()
 
 
+func get_settings_dict() -> Dictionary:
+	return {
+		"audio_muted": audio_muted,
+		"master_volume": master_volume,
+		"sfx_volume": sfx_volume,
+		"steer_sensitivity": steer_sensitivity,
+		"touch_scale": touch_scale,
+		"force_mobile_hud": force_mobile_hud,
+	}
+
+
+func apply_audio_settings() -> void:
+	var bus_idx: int = AudioServer.get_bus_index("Master")
+	if bus_idx < 0:
+		bus_idx = 0
+	var muted: bool = audio_muted or master_volume <= 0.005
+	AudioServer.set_bus_mute(bus_idx, muted)
+	AudioServer.set_bus_volume_db(bus_idx, linear_to_db(clampf(master_volume, 0.005, 1.0)))
+
+
+func get_effective_sfx_linear() -> float:
+	if audio_muted or master_volume <= 0.005:
+		return 0.0
+	return clampf(sfx_volume, 0.0, 1.0)
+
+
+func reset_control_settings() -> void:
+	steer_sensitivity = 1.0
+	touch_scale = 1.0
+	force_mobile_hud = false
+	_save_profiles()
+
+
 func _save_profiles() -> void:
 	var payload := {
 		"profiles": profiles,
 		"remembered_user": remembered_user,
 		"perf_preset": perf_preset,
+		"settings": get_settings_dict(),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:

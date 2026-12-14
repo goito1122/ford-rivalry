@@ -362,8 +362,20 @@ func _setup_procedural_audio() -> void:
 	# Force STREAM playback type on WebGL2 so AudioStreamGenerator never tries Sample mode!
 	_audio_player.set("playback_type", AudioServer.PLAYBACK_TYPE_STREAM)
 	add_child(_audio_player)
+	apply_audio_volume()
 	_audio_player.play()
 	_audio_playback = _audio_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func apply_audio_volume() -> void:
+	if _audio_player == null:
+		return
+	var gs := get_node_or_null("/root/GameState")
+	var sfx_lin: float = gs.get_effective_sfx_linear() if (gs and gs.has_method("get_effective_sfx_linear")) else 1.0
+	if sfx_lin <= 0.005:
+		_audio_player.volume_db = -80.0
+	else:
+		_audio_player.volume_db = -15.0 + linear_to_db(sfx_lin)
 
 
 func play_countdown_beep(freq_hz: float, duration: float = 0.18) -> void:
@@ -661,12 +673,17 @@ func _physics_process(delta: float) -> void:
 		_ramp_launch_grace = 1.65
 		_launched_off_ramp = true
 
+	var gs_cfg := get_node_or_null("/root/GameState")
+	var steer_sens: float = clampf(float(gs_cfg.steer_sensitivity), 0.60, 1.50) if (gs_cfg and "steer_sensitivity" in gs_cfg) else 1.0
+	var steer_gain_mult: float = 1.0 + (steer_sens - 1.0) * 0.42
+
 	var speed_t: float = clampf(speed_kmh / 210.0, 0.0, 1.0)
 	var max_steer: float = lerpf(max_steer_low_speed, max_steer_high_speed, pow(speed_t, 0.72))
 	if drift_engaged:
 		max_steer = maxf(max_steer, lerpf(0.36, 0.145, pow(speed_t, 0.72)))
+	max_steer = clampf(max_steer * steer_gain_mult, 0.08, 0.45)
 	var is_counter_steer: bool = (steer_in * _current_steer) < -0.01
-	var s_rate: float = (steer_speed * 1.45 if is_counter_steer else steer_speed) if absf(steer_in) > 0.01 else steer_return_speed
+	var s_rate: float = ((steer_speed * 1.45 if is_counter_steer else steer_speed) * steer_sens) if absf(steer_in) > 0.01 else steer_return_speed
 	_current_steer = move_toward(_current_steer, steer_in * max_steer, s_rate * delta)
 	steering = _current_steer
 
@@ -734,7 +751,7 @@ func _physics_process(delta: float) -> void:
 		var spd_turn_scale: float = clampf(speed_kmh / 30.0, 0.25, 1.0)
 		var target_yaw: float = 0.0
 		if absf(steer_in) > 0.01:
-			var base_yaw_rate: float = lerpf(1.75, 1.02, speed_t) if drift_engaged else lerpf(1.38, 0.76, speed_t)
+			var base_yaw_rate: float = (lerpf(1.75, 1.02, speed_t) if drift_engaged else lerpf(1.38, 0.76, speed_t)) * steer_gain_mult
 			target_yaw = steer_in * dir_sign * base_yaw_rate * spd_turn_scale
 			if drift_engaged and drift_angle_deg > 26.0:
 				var excess: float = clampf((drift_angle_deg - 26.0) / 10.0, 0.0, 1.0)
@@ -1123,6 +1140,7 @@ func _update_camera(delta: float, roughness_shake: float) -> void:
 func _fill_engine_audio() -> void:
 	if _audio_playback == null:
 		return
+	apply_audio_volume()
 	var frames_avail: int = mini(_audio_playback.get_frames_available(), 320)
 	if frames_avail <= 0:
 		return

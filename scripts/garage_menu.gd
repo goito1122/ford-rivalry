@@ -4,6 +4,7 @@ const GARAGE_BG: String = "res://assets/ui/garage_ref.jpg"
 const CANYON_THUMB: String = "res://assets/ui/thumb_canyon.jpg"
 const RACE_SCENE: String = "res://scenes/main.tscn"
 const LOGIN_SCENE: String = "res://scenes/title_login.tscn"
+const SettingsUI := preload("res://scripts/settings_panel.gd")
 
 # UI Refs
 var _user_lbl: Label
@@ -413,9 +414,9 @@ func _build_ui() -> void:
 
 	_modal_box = PanelContainer.new()
 	_modal_box.anchor_left = 0.5; _modal_box.anchor_right = 0.5
-	_modal_box.anchor_top = 0.48; _modal_box.anchor_bottom = 0.48
-	_modal_box.offset_left = -310; _modal_box.offset_right = 310
-	_modal_box.offset_top = -210; _modal_box.offset_bottom = 210
+	_modal_box.anchor_top = 0.5; _modal_box.anchor_bottom = 0.5
+	_modal_box.offset_left = -335; _modal_box.offset_right = 335
+	_modal_box.offset_top = -245; _modal_box.offset_bottom = 245
 	_modal_box.add_theme_stylebox_override("panel", _st(Color(0.05, 0.08, 0.14, 0.97), Color(0.20, 0.76, 1.0, 0.95), 12, 2))
 	_modal_box.visible = false
 	add_child(_modal_box)
@@ -672,29 +673,27 @@ func _open_mode_modal() -> void:
 
 
 func _open_settings_modal() -> void:
-	_open_modal("AJUSTES Y SESIÓN (GT 610 / WEB)")
-	var perf_lbl := Label.new()
-	perf_lbl.text = "Perfil de Estabilidad FPS para tu NVIDIA GT 610:"
-	perf_lbl.add_theme_font_size_override("font_size", 14)
-	_modal_content.add_child(perf_lbl)
+	_open_modal("AJUSTES: SONIDO, CONTROLES Y GRÁFICOS")
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_modal_content.add_child(scroll)
 
-	var pnames := ["ESTABLE 40 FPS (Con sombra del Mustang)", "60 FPS FIJOS (Máxima fluidez, sin sombras)", "CALIDAD 30 FPS (Mayor nitidez 3D + sombras)"]
-	for i in range(3):
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(0, 44)
-		b.text = ("[OK] " if GameState.perf_preset == i else "   ") + pnames[i]
-		b.add_theme_stylebox_override("normal", _st(Color(0.09, 0.15, 0.24, 1.0), Color(0.28, 0.86, 1.0, 1.0) if GameState.perf_preset == i else Color(0.24, 0.32, 0.44, 0.8), 6, 2))
-		var pidx: int = i
-		b.pressed.connect(func() -> void:
-			GameState.perf_preset = pidx
-			GameState._save_profiles()
-			_toast("Perfil FPS guardado: %s" % pnames[pidx], Color(0.32, 0.94, 0.62, 1.0))
-			_open_settings_modal()
-		)
-		_modal_content.add_child(b)
+	var svbox := VBoxContainer.new()
+	svbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(svbox)
+
+	SettingsUI.populate_settings(svbox, GameState, func(kind: String) -> void:
+		if kind == "reset_controls":
+			_toast("Controles restablecidos a valores de fábrica", Color(0.32, 0.94, 0.62, 1.0))
+		elif kind == "perf":
+			_toast("Perfil FPS guardado", Color(0.32, 0.94, 0.62, 1.0))
+	)
 
 	var logout_btn := Button.new()
-	logout_btn.custom_minimum_size = Vector2(0, 46)
+	logout_btn.custom_minimum_size = Vector2(0, 44)
 	logout_btn.text = "CERRAR SESIÓN Y VOLVER A PORTADA"
 	logout_btn.add_theme_stylebox_override("normal", _st(Color(0.45, 0.10, 0.12, 0.95), Color(1.0, 0.35, 0.30, 1.0), 8, 2))
 	logout_btn.pressed.connect(func() -> void:

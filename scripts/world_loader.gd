@@ -1,5 +1,7 @@
 extends Node3D
 
+const PauseOverlayScript := preload("res://scripts/pause_overlay.gd")
+
 @onready var circuit_root: Node3D = $SunsetCircuit
 @onready var car: VehicleBody3D = $MustangCar
 @onready var sun_light: DirectionalLight3D = $SunsetSun
@@ -64,11 +66,12 @@ var _banner_timer: float = 0.0
 var _flash_alpha: float = 0.0
 var _wrong_way_timer: float = 0.0
 var _skip_was_pressed: bool = false
-var _m_was_pressed: bool = false
 var _t_was_pressed: bool = false
 var _enter_was_pressed: bool = false
 var _f1_was_pressed: bool = false
 var _f2_was_pressed: bool = false
+var _pre_pause_time_scale: float = 1.0
+var _resume_guard_until_ms: int = 0
 var _perf_preset: int = 0  # 0 = FLUJO 60, 1 = TURBO 60+, 2 = CALIDAD 30
 var _perf_names: Array[String] = ["FLUJO 60", "TURBO 60+", "CALIDAD 30"]
 var _perf_caps: Array[int] = [60, 60, 30]
@@ -116,6 +119,8 @@ var _health_bar: ProgressBar
 var _health_text: Label
 var _mode_badge: Label
 var _menu_panel: PanelContainer
+var _pause_overlay: CanvasLayer
+var _desktop_menu_btn: Button
 var _result_panel: PanelContainer
 var _result_title: Label
 var _result_medal: Label
@@ -134,7 +139,7 @@ func _ready() -> void:
 		if car.has_signal("stunt_landed"):
 			car.stunt_landed.connect(_on_car_stunt_landed)
 
-	controls_label.text = "  W/S: Acelerar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Checkpoint  |  M: Garaje  |  F1: FPS  "
+	controls_label.text = "  W/S: Acelerar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Checkpoint  |  Esc/M: Menú  |  F1: FPS  "
 	_track_pts = _track_info.get("radar_pts", [])
 	_build_cinematic_and_rule_ui()
 	_build_shader_warmup_curtain()
@@ -384,6 +389,8 @@ func _apply_perf_preset(idx: int) -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = false
 
 
 func _make_box_style(bg: Color, border: Color, radius: int = 10, bw: int = 2) -> StyleBoxFlat:
@@ -499,6 +506,20 @@ func _build_cinematic_and_rule_ui() -> void:
 	_health_bar.add_theme_stylebox_override("fill", _make_box_style(Color(0.22, 0.90, 0.48, 1.0), Color(0, 0, 0, 0), 4, 0))
 	hvbox.add_child(_health_bar)
 	hud_layer.add_child(_health_panel)
+
+	# Desktop Pause/Menu Button cleanly tucked below the health bar
+	_desktop_menu_btn = Button.new()
+	_desktop_menu_btn.text = "  MENÚ [ESC]  "
+	_desktop_menu_btn.anchor_left = 1.0; _desktop_menu_btn.anchor_right = 1.0
+	_desktop_menu_btn.offset_left = -164; _desktop_menu_btn.offset_right = -16
+	_desktop_menu_btn.offset_top = 82; _desktop_menu_btn.offset_bottom = 118
+	_desktop_menu_btn.focus_mode = Control.FOCUS_NONE
+	_desktop_menu_btn.add_theme_font_size_override("font_size", 13)
+	_desktop_menu_btn.add_theme_stylebox_override("normal", _make_box_style(Color(0.06, 0.09, 0.16, 0.90), Color(0.24, 0.80, 1.0, 0.88), 8, 2))
+	_desktop_menu_btn.add_theme_stylebox_override("hover", _make_box_style(Color(0.12, 0.20, 0.34, 0.96), Color(0.45, 0.92, 1.0, 1.0), 8, 2))
+	_desktop_menu_btn.pressed.connect(_open_pause_menu)
+	_desktop_menu_btn.visible = false
+	hud_layer.add_child(_desktop_menu_btn)
 
 	# Event Banner (Impacts, Last Lap, Checkpoint Bonus, Wrecked!)
 	_event_banner = Label.new()
@@ -727,9 +748,19 @@ func _build_cinematic_and_rule_ui() -> void:
 		if car and _phase == RacePhase.RACING:
 			car.impact_occurred.emit("MANUAL_RESET", 0.0, 0.0)
 	)
-	_touch_controls.garage_pressed.connect(_return_to_garage)
+	_touch_controls.menu_pressed.connect(_open_pause_menu)
 	_touch_controls.visible = false
 	hud_layer.add_child(_touch_controls)
+
+	# In-Race Pause & Persistent Settings Menu Overlay
+	_pause_overlay = PauseOverlayScript.new()
+	_pause_overlay.can_open_callback = _can_open_pause
+	_pause_overlay.toggle_requested.connect(_open_pause_menu)
+	_pause_overlay.resume_requested.connect(_close_pause_menu)
+	_pause_overlay.restart_requested.connect(_restart_race_from_pause)
+	_pause_overlay.garage_requested.connect(_exit_to_garage_from_pause)
+	_pause_overlay.settings_changed.connect(_on_pause_settings_changed)
+	add_child(_pause_overlay)
 
 	# Ensure Intro Hint mentions touch tap too if mobile
 	var gs_ui := get_node_or_null("/root/GameState")
@@ -738,8 +769,101 @@ func _build_cinematic_and_rule_ui() -> void:
 		_rev_hint_label.text = "¡Mantén el pedal derecho para acelerar el motor en la salida!"
 
 
+func _can_open_pause() -> bool:
+	return (
+		not _booting_async
+		and (_phase in [RacePhase.INTRO, RacePhase.COUNTDOWN, RacePhase.RACING, RacePhase.WRECKED_SLOWMO])
+		and (_pause_overlay != null and not _pause_overlay.visible)
+	)
+
+
+func _clear_touch_and_car_inputs() -> void:
+	if _touch_controls:
+		_touch_controls.clear_all_touches()
+	if car:
+		car.touch_throttle = 0.0
+		car.touch_steer = 0.0
+		car.touch_handbrake = false
+		car.touch_nitro = false
+
+
+func _open_pause_menu() -> void:
+	if not _can_open_pause():
+		return
+	_pre_pause_time_scale = Engine.time_scale
+	_clear_touch_and_car_inputs()
+	if _touch_controls:
+		_touch_controls.visible = false
+	if _desktop_menu_btn:
+		_desktop_menu_btn.visible = false
+	var mode_str: String = "Clásica" if _mode == GameMode.CLASSIC else ("Supervivencia" if _mode == GameMode.SURVIVAL else "Contrarreloj")
+	var hp_pct: int = int(round(car.health)) if car else 100
+	var time_s: String = _fmt_time(_time_remaining if _mode == GameMode.TIME_ATTACK else _total_race_time)
+	var status_line: String = "%s  •  Vuelta %d/%d  •  Tiempo %s  •  Integridad %d%%" % [mode_str, _current_lap, _total_laps, time_s, hp_pct]
+	Engine.time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = true
+	_pause_overlay.open_with_status(status_line)
+
+
+func _close_pause_menu() -> void:
+	if _pause_overlay:
+		_pause_overlay.close_menu()
+	_clear_touch_and_car_inputs()
+	if _touch_controls:
+		_touch_controls.set_resume_guard(180)
+	_resume_guard_until_ms = Time.get_ticks_msec() + 180
+	Engine.time_scale = _pre_pause_time_scale
+	_pre_pause_time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = false
+	if _phase in [RacePhase.COUNTDOWN, RacePhase.RACING, RacePhase.WRECKED_SLOWMO]:
+		_set_gameplay_hud_visible(true)
+
+
+func _restart_race_from_pause() -> void:
+	if _pause_overlay:
+		_pause_overlay.close_menu()
+	_clear_touch_and_car_inputs()
+	if _touch_controls:
+		_touch_controls.set_resume_guard(180)
+	_resume_guard_until_ms = Time.get_ticks_msec() + 180
+	Engine.time_scale = 1.0
+	_pre_pause_time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = false
+	_select_mode_and_start(_mode)
+
+
+func _exit_to_garage_from_pause() -> void:
+	if _pause_overlay:
+		_pause_overlay.close_menu()
+	_clear_touch_and_car_inputs()
+	Engine.time_scale = 1.0
+	_pre_pause_time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = false
+	_return_to_garage()
+
+
+func _on_pause_settings_changed(kind: String) -> void:
+	if kind == "audio":
+		if car and car.has_method("apply_audio_volume"):
+			car.apply_audio_volume()
+	elif kind == "touch" or kind == "reset_controls":
+		if _touch_controls:
+			_touch_controls.queue_redraw()
+	elif kind == "perf":
+		var gs := get_node_or_null("/root/GameState")
+		if gs:
+			_apply_perf_preset(int(gs.perf_preset))
+
+
 func _return_to_garage() -> void:
 	Engine.time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = false
+	_clear_touch_and_car_inputs()
 	var gs := get_node_or_null("/root/GameState")
 	if gs:
 		gs.perf_preset = _perf_preset
@@ -781,6 +905,12 @@ func _select_mode_and_start(gm: int) -> void:
 
 func _start_intro_cinematic() -> void:
 	Engine.time_scale = 1.0
+	_pre_pause_time_scale = 1.0
+	if is_inside_tree() and get_tree():
+		get_tree().paused = false
+	if _pause_overlay:
+		_pause_overlay.close_menu()
+	_clear_touch_and_car_inputs()
 	_phase = RacePhase.INTRO
 	_menu_panel.visible = false
 	_result_panel.visible = false
@@ -796,6 +926,7 @@ func _start_intro_cinematic() -> void:
 	_last_cp_idx = 0
 	_current_lap = 1
 	_wrong_way_timer = 0.0
+	_respawn_nitro_pickups()
 	if car:
 		car.controls_enabled = false
 		car.reset_for_new_race()
@@ -844,8 +975,9 @@ func _set_gameplay_hud_visible(vis: bool) -> void:
 	if _radar_map:
 		_radar_map.visible = vis
 	if _touch_controls:
-		_touch_controls.visible = vis and mob
-		if not (vis and mob):
+		var show_touch: bool = vis and mob and not (_pause_overlay and _pause_overlay.visible)
+		_touch_controls.visible = show_touch
+		if not show_touch:
 			_touch_controls.clear_all_touches()
 	if _mobile_speed_bar:
 		_mobile_speed_bar.visible = vis and mob
@@ -855,6 +987,8 @@ func _set_gameplay_hud_visible(vis: bool) -> void:
 	cluster_panel.visible = vis and (not mob)
 	controls_panel.visible = vis and (not mob)
 	_health_panel.visible = vis
+	if _desktop_menu_btn:
+		_desktop_menu_btn.visible = vis and (not mob) and not (_pause_overlay and _pause_overlay.visible)
 	if fps_label:
 		fps_label.position.x = 74.0 if mob else 16.0
 		fps_label.visible = vis and (not mob)
@@ -983,6 +1117,8 @@ func _finish_race(won: bool, lose_reason: String = "") -> void:
 	_wrong_way_label.visible = false
 	_countdown_label.visible = false
 	_event_banner.visible = false
+	if _desktop_menu_btn:
+		_desktop_menu_btn.visible = false
 	_cinematic_cam.current = true
 	_menu_orbit_time = 0.0
 
@@ -1281,15 +1417,7 @@ func _process(delta: float) -> void:
 		if _banner_timer <= 0.0:
 			_event_banner.visible = false
 
-	# Global M key -> return to Garage Menu (or mode menu if standalone)!
-	var m_now: bool = Input.is_physical_key_pressed(KEY_M)
-	if m_now and not _m_was_pressed and _phase != RacePhase.MENU:
-		_m_was_pressed = true
-		_return_to_garage()
-		return
-	_m_was_pressed = m_now
-
-	# Global T key -> replay intro cinematic during race
+	# Global T key -> replay intro cinematic during race (M/Esc pause toggle is handled in RacePauseOverlay._input)
 	var t_now: bool = Input.is_physical_key_pressed(KEY_T)
 	if t_now and not _t_was_pressed and _phase == RacePhase.RACING:
 		_t_was_pressed = true
@@ -1381,11 +1509,15 @@ func _update_result_orbit(dt: float) -> void:
 	if ent and not _enter_was_pressed:
 		_enter_was_pressed = true
 		_select_mode_and_start(_mode)
+	elif Input.is_physical_key_pressed(KEY_M):
+		_return_to_garage()
 	elif not ent:
 		_enter_was_pressed = false
 
 
 func _input(event: InputEvent) -> void:
+	if (is_inside_tree() and get_tree().paused) or Time.get_ticks_msec() < _resume_guard_until_ms:
+		return
 	if _phase == RacePhase.INTRO and _intro_time > 0.30:
 		if (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed):
 			_begin_countdown()
