@@ -33,6 +33,11 @@ var _modal_box: PanelContainer
 var _modal_title: Label
 var _modal_content: VBoxContainer
 var _loading_overlay: ColorRect
+var _load_title_lbl: Label
+var _load_bar: ProgressBar
+var _load_spin_lbl: Label
+var _is_async_loading: bool = false
+var _spin_t: float = 0.0
 
 
 func _ready() -> void:
@@ -417,19 +422,53 @@ func _build_ui() -> void:
 	_modal_content.add_theme_constant_override("separation", 10)
 	mv.add_child(_modal_content)
 
-	# Smooth transition loading screen when entering race
+	# Animated loading screen with cover artwork, live progress bar & spinner (zero grey screen!)
 	_loading_overlay = ColorRect.new()
-	_loading_overlay.color = Color(0.02, 0.03, 0.07, 0.96)
+	_loading_overlay.color = Color(0.02, 0.03, 0.07, 0.98)
 	_loading_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_loading_overlay.visible = false
-	var ll := Label.new()
-	ll.text = "CARGANDO CAÑÓN DEL ATARDECER...\nPreparando Mustang Dark Horse en la parrilla"
-	ll.set_anchors_preset(Control.PRESET_CENTER)
-	ll.offset_left = -360; ll.offset_right = 360; ll.offset_top = -40; ll.offset_bottom = 40
-	ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ll.add_theme_font_size_override("font_size", 26)
-	ll.add_theme_color_override("font_color", Color(1.0, 0.76, 0.24, 1.0))
-	_loading_overlay.add_child(ll)
+	var l_art := TextureRect.new()
+	l_art.texture = load("res://assets/ui/cover_rivalry.jpg")
+	l_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	l_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	l_art.modulate = Color(0.28, 0.32, 0.42, 0.55)
+	l_art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading_overlay.add_child(l_art)
+
+	var l_box := PanelContainer.new()
+	l_box.anchor_left = 0.5; l_box.anchor_right = 0.5
+	l_box.anchor_top = 0.5; l_box.anchor_bottom = 0.5
+	l_box.offset_left = -330; l_box.offset_right = 330
+	l_box.offset_top = -105; l_box.offset_bottom = 105
+	l_box.add_theme_stylebox_override("panel", _st(Color(0.04, 0.07, 0.13, 0.94), Color(0.20, 0.78, 1.0, 0.95), 14, 2))
+	_loading_overlay.add_child(l_box)
+
+	var lv := VBoxContainer.new()
+	lv.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv.add_theme_constant_override("separation", 12)
+	l_box.add_child(lv)
+
+	_load_title_lbl = Label.new()
+	_load_title_lbl.text = "CARGANDO CIRCUITO 3D..."
+	_load_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_load_title_lbl.add_theme_font_size_override("font_size", 22)
+	_load_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.22, 1.0))
+	lv.add_child(_load_title_lbl)
+
+	_load_bar = ProgressBar.new()
+	_load_bar.custom_minimum_size = Vector2(0, 16)
+	_load_bar.show_percentage = false
+	_load_bar.value = 8.0
+	_load_bar.add_theme_stylebox_override("background", _st(Color(0.08, 0.12, 0.20, 1.0), Color(0.22, 0.35, 0.52, 0.8), 8, 1))
+	_load_bar.add_theme_stylebox_override("fill", _st(Color(0.10, 0.82, 1.0, 1.0), Color(0, 0, 0, 0), 8, 0))
+	lv.add_child(_load_bar)
+
+	_load_spin_lbl = Label.new()
+	_load_spin_lbl.text = "[ / ] Preparando mallas, ruedas y fisicas... 0%"
+	_load_spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_load_spin_lbl.add_theme_font_size_override("font_size", 14)
+	_load_spin_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.98, 1.0))
+	lv.add_child(_load_spin_lbl)
 	add_child(_loading_overlay)
 
 
@@ -711,6 +750,8 @@ func _open_track_modal() -> void:
 
 
 func _on_start_race() -> void:
+	if _is_async_loading:
+		return
 	var vid: String = GameState.selected_vehicle_id
 	var vinfo: Dictionary = VehiclesDB.VEHICLES[vid]
 	if not vinfo["playable_3d"]:
@@ -718,12 +759,14 @@ func _on_start_race() -> void:
 		return
 	var tinfo: Dictionary = VehiclesDB.TRACKS.get(GameState.selected_track_id, VehiclesDB.TRACKS["sunset_canyon"])
 	GameState.launch_from_garage = true
-	var ll := _loading_overlay.get_child(0) as Label
-	if ll:
-		ll.text = "CARGANDO %s...\nPreparando %s %s en la parrilla" % [str(tinfo["name"]), vinfo["brand"], vinfo["name"]]
+	if _load_title_lbl:
+		_load_title_lbl.text = "CARGANDO %s\n%s %s" % [str(tinfo["name"]), vinfo["brand"], vinfo["name"]]
+	if _load_bar:
+		_load_bar.value = 12.0
 	_loading_overlay.visible = true
-	await get_tree().create_timer(0.15).timeout
-	get_tree().change_scene_to_file(RACE_SCENE)
+	_is_async_loading = true
+	_spin_t = 0.0
+	ResourceLoader.load_threaded_request(RACE_SCENE)
 
 
 func _toast(txt: String, col: Color) -> void:
@@ -738,3 +781,26 @@ func _process(delta: float) -> void:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 		if _toast_timer <= 0.0:
 			_toast_lbl.visible = false
+	if _is_async_loading:
+		_spin_t += delta
+		var prog := []
+		var st := ResourceLoader.load_threaded_get_status(RACE_SCENE, prog)
+		var pct: float = (float(prog[0]) * 85.0 + 10.0) if prog.size() > 0 else minf(92.0, 15.0 + _spin_t * 35.0)
+		var glyphs := ["|", "/", "-", "\\"]
+		var g: String = glyphs[int(_spin_t * 10.0) % 4]
+		if _load_bar:
+			_load_bar.value = maxf(_load_bar.value, pct)
+		if _load_spin_lbl:
+			_load_spin_lbl.text = "[ %s ] Cargando circuito, modelos 3D y fisicas... %d%%" % [g, int(_load_bar.value)]
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			_is_async_loading = false
+			if _load_bar:
+				_load_bar.value = 100.0
+			var packed := ResourceLoader.load_threaded_get(RACE_SCENE) as PackedScene
+			if packed:
+				get_tree().change_scene_to_packed(packed)
+			else:
+				get_tree().change_scene_to_file(RACE_SCENE)
+		elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			_is_async_loading = false
+			get_tree().change_scene_to_file(RACE_SCENE)

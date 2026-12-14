@@ -12,7 +12,7 @@ var next_cp_xz: Vector2 = Vector2.ZERO
 var has_cp: bool = false
 var accent_color: Color = Color(0.0, 0.88, 1.0, 1.0)
 
-const RADAR_SCALE: float = 0.42  # pixels per meter (~185m look-ahead inside 168px circle)
+const RADAR_SCALE: float = 0.28  # pixels per meter (~265m look-ahead on enlarged 2.35km track)
 
 
 func configure_track(main_loop: Array, shortcut: Array, p_accent: Color) -> void:

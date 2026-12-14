@@ -84,6 +84,11 @@ var _mob_spd_lbl: Label
 var _mob_nitro_bar: ProgressBar
 var _mob_cp_lbl: Label
 var _mob_time_lbl: Label
+var _track_pts: Array = []
+var _warmup_layer: CanvasLayer
+var _warmup_bar: ProgressBar
+var _warmup_timer: float = 0.0
+var _warmup_done: bool = false
 
 # Dynamic Cameras & UI overlays
 var _cinematic_cam: Camera3D
@@ -131,7 +136,7 @@ func _ready() -> void:
 	_build_safety_floor_net()
 	var cp_nodes: Array[Node3D] = []
 	_collect_checkpoints(circuit_root, cp_nodes)
-	cp_nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.name < b.name)
+	cp_nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return str(a.name) < str(b.name))
 	for n in cp_nodes:
 		_checkpoints.append(n.global_position)
 
@@ -140,7 +145,9 @@ func _ready() -> void:
 		car.wrecked.connect(_on_car_wrecked)
 
 	controls_label.text = "  W/S: Acelerar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Checkpoint  |  M: Garaje  |  F1: FPS  "
+	_track_pts = _track_info.get("radar_pts", [])
 	_build_cinematic_and_rule_ui()
+	_build_shader_warmup_curtain()
 	if gs:
 		var vinfo: Dictionary = VehiclesDB.VEHICLES.get(gs.selected_vehicle_id, VehiclesDB.VEHICLES["mustang_dark_horse"])
 		var cl_title := get_node_or_null("HUD/ClusterPanel/VBox/Title") as Label
@@ -748,20 +755,70 @@ func _on_car_wrecked() -> void:
 	car.play_countdown_beep(190.0, 0.45)
 
 
+func _build_shader_warmup_curtain() -> void:
+	_warmup_layer = CanvasLayer.new()
+	_warmup_layer.layer = 50
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.03, 0.07, 1.0)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_warmup_layer.add_child(bg)
+
+	var box := PanelContainer.new()
+	box.anchor_left = 0.5; box.anchor_right = 0.5
+	box.anchor_top = 0.5; box.anchor_bottom = 0.5
+	box.offset_left = -260; box.offset_right = 260
+	box.offset_top = -65; box.offset_bottom = 65
+	box.add_theme_stylebox_override("panel", _make_box_style(Color(0.05, 0.08, 0.15, 0.96), Color(0.20, 0.78, 1.0, 0.9), 12, 2))
+	_warmup_layer.add_child(box)
+
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 10)
+	box.add_child(vb)
+
+	var lbl := Label.new()
+	lbl.text = "PREPARANDO CIRCUITO Y SHADERS..."
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.24, 1.0))
+	vb.add_child(lbl)
+
+	_warmup_bar = ProgressBar.new()
+	_warmup_bar.custom_minimum_size = Vector2(0, 12)
+	_warmup_bar.show_percentage = false
+	_warmup_bar.value = 65.0
+	_warmup_bar.add_theme_stylebox_override("background", _make_box_style(Color(0.09, 0.13, 0.22, 1.0), Color(0, 0, 0, 0), 6, 0))
+	_warmup_bar.add_theme_stylebox_override("fill", _make_box_style(Color(0.12, 0.86, 1.0, 1.0), Color(0, 0, 0, 0), 6, 0))
+	vb.add_child(_warmup_bar)
+
+	add_child(_warmup_layer)
+	_warmup_timer = 0.45
+	_warmup_done = false
+
+
 func _respawn_car_at_last_checkpoint(full_repair: bool) -> void:
 	if _checkpoints.size() < 2:
 		car.reset_for_new_race()
 		return
 	var cp_pos: Vector3 = _checkpoints[_last_cp_idx]
 	var next_pos: Vector3 = _checkpoints[(_last_cp_idx + 1) % _checkpoints.size()]
-	# Raycast straight down to find exact road height so respawn NEVER clips into sloped asphalt!
+	# Start ray strictly INSIDE tunnel clearance (+2.2m, NEVER +18m above roof!) and exclude WALLs!
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(cp_pos + Vector3(0.0, 18.0, 0.0), cp_pos - Vector3(0.0, 12.0, 0.0))
-	q.exclude = [car.get_rid()]
-	var hit := space.intersect_ray(q)
 	var exact_pos: Vector3 = cp_pos
-	if not hit.is_empty():
+	var exclude_rids: Array[RID] = [car.get_rid()]
+	for _try in range(4):
+		var q := PhysicsRayQueryParameters3D.create(cp_pos + Vector3(0.0, 2.2, 0.0), cp_pos - Vector3(0.0, 4.5, 0.0))
+		q.exclude = exclude_rids
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			break
+		var hcol = hit.get("collider")
+		var is_wall: bool = (hcol is Node and hcol.has_meta("surface") and str(hcol.get_meta("surface")) == "WALL")
+		if is_wall and hcol is CollisionObject3D:
+			exclude_rids.append((hcol as CollisionObject3D).get_rid())
+			continue
 		exact_pos.y = (hit["position"] as Vector3).y
+		break
 	car.respawn_at_checkpoint(exact_pos, next_pos, full_repair)
 
 
@@ -822,15 +879,15 @@ func _finish_race(won: bool, lose_reason: String = "") -> void:
 
 
 func _build_safety_floor_net() -> void:
-	# Solid invisible safety floor underneath the valley lake so no car can EVER fall into infinite void!
+	# Solid invisible safety floor underneath the entire world so no car can EVER fall into void!
 	var sb := StaticBody3D.new()
 	sb.name = "SafetyFloorNet"
 	sb.set_meta("surface", "DIRT")
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1400.0, 4.0, 1400.0)
+	box.size = Vector3(3200.0, 6.0, 3200.0)
 	cs.shape = box
-	sb.position = _track_info.get("safety_center", Vector3(115.0, -14.0, -35.0))
+	sb.position = _track_info.get("safety_center", Vector3(200.0, -18.0, -55.0))
 	sb.add_child(cs)
 	add_child(sb)
 
@@ -926,7 +983,18 @@ func _process(delta: float) -> void:
 	_smooth_ms = lerpf(_smooth_ms, real_delta * 1000.0, 0.12)
 	var cur_fps: int = Engine.get_frames_per_second()
 	var cap_fps: int = _perf_caps[_perf_preset]
-	fps_label.text = "FPS: %d/%d (%.1f ms)  |  Perfil: %s [F1]  |  GT 610" % [cur_fps, cap_fps, _smooth_ms, _perf_names[_perf_preset]]
+	var gpu_tag: String = "WebGL 2" if OS.has_feature("web") else "GT 610"
+	fps_label.text = "FPS: %d/%d (%.1f ms)  |  Perfil: %s [F1]  |  %s" % [cur_fps, cap_fps, _smooth_ms, _perf_names[_perf_preset], gpu_tag]
+
+	if not _warmup_done and _warmup_layer:
+		_warmup_timer -= real_delta
+		if _warmup_bar:
+			_warmup_bar.value = clampf((1.0 - (_warmup_timer / 0.45)) * 35.0 + 65.0, 65.0, 100.0)
+		if _warmup_timer <= 0.0:
+			_warmup_done = true
+			_warmup_layer.visible = false
+			_warmup_layer.queue_free()
+			_warmup_layer = null
 
 	# F2 toggles Mobile Touch HUD preview cleanly on PC too!
 	var f2_now: bool = Input.is_physical_key_pressed(KEY_F2)
@@ -1158,20 +1226,45 @@ func _update_countdown(delta: float) -> void:
 
 
 func _update_wrong_way(delta: float) -> void:
-	if _checkpoints.size() < 2 or car.speed_kmh < 20.0:
+	if car.speed_kmh < 25.0:
 		_wrong_way_timer = 0.0
 		_wrong_way_label.visible = false
 		return
-	var to_cp: Vector3 = (_checkpoints[_next_cp] - car.global_position)
-	to_cp.y = 0.0
-	var vel_flat := Vector3(car.linear_velocity.x, 0.0, car.linear_velocity.z)
-	if to_cp.length() > 8.0 and vel_flat.length() > 4.0:
-		var dot_val: float = to_cp.normalized().dot(vel_flat.normalized())
-		if dot_val < -0.45:
-			_wrong_way_timer += delta
-		else:
-			_wrong_way_timer = 0.0
-	_wrong_way_label.visible = _wrong_way_timer > 1.1
+	var vel_xz := Vector2(car.linear_velocity.x, car.linear_velocity.z)
+	if vel_xz.length() < 4.5:
+		_wrong_way_timer = 0.0
+		_wrong_way_label.visible = false
+		return
+
+	# Check car velocity directly against nearest track spline tangent (never misfires near checkpoints!)
+	var dir_dot: float = 1.0
+	if _track_pts.size() >= 4:
+		var p_xz := Vector2(car.global_position.x, car.global_position.z)
+		var best_d2: float = 1e12
+		var best_tan := Vector2(0.0, 1.0)
+		var n: int = _track_pts.size()
+		for i in range(n):
+			var a: Vector2 = _track_pts[i]
+			var b: Vector2 = _track_pts[(i + 1) % n]
+			var d2: float = p_xz.distance_squared_to((a + b) * 0.5)
+			if d2 < best_d2:
+				best_d2 = d2
+				var seg: Vector2 = b - a
+				if seg.length_squared() > 0.01:
+					best_tan = seg.normalized()
+		dir_dot = vel_xz.normalized().dot(best_tan)
+	elif _checkpoints.size() >= 2:
+		var fwd_cp: Vector3 = _checkpoints[_next_cp] - _checkpoints[_last_cp_idx]
+		var tan2 := Vector2(fwd_cp.x, fwd_cp.z)
+		if tan2.length_squared() > 0.01:
+			dir_dot = vel_xz.normalized().dot(tan2.normalized())
+
+	if dir_dot < -0.58:
+		_wrong_way_timer += delta
+	else:
+		_wrong_way_timer = 0.0
+
+	_wrong_way_label.visible = _wrong_way_timer > 1.4
 	if _wrong_way_label.visible:
 		_wrong_way_label.modulate.a = 0.55 + 0.45 * absf(sin(Time.get_ticks_msec() * 0.008))
 
@@ -1259,11 +1352,17 @@ func _update_checkpoints() -> void:
 	if _checkpoints.size() < 4:
 		return
 	var pos: Vector3 = car.global_position
+	var pos_xz := Vector2(pos.x, pos.z)
 	var cp_pos: Vector3 = _checkpoints[_next_cp]
-	var hit_next: bool = pos.distance_to(cp_pos) < 23.0
-	var hit_shortcut_skip: bool = (_next_cp == 5 and _checkpoints.size() > 6 and pos.distance_to(_checkpoints[6]) < 23.0)
+	var cp_xz := Vector2(cp_pos.x, cp_pos.z)
+	# Wide 42m horizontal gate matches our 18m wide track + gravel shoulders + off-road curves cleanly!
+	var hit_next: bool = pos_xz.distance_to(cp_xz) < 42.0
+	var after_idx: int = (_next_cp + 1) % _checkpoints.size()
+	var after_xz := Vector2(_checkpoints[after_idx].x, _checkpoints[after_idx].z)
+	var hit_after: bool = (_next_cp != 0) and (pos_xz.distance_to(after_xz) < 38.0)
+	var hit_shortcut_skip: bool = (_next_cp == 5 and _checkpoints.size() > 6 and pos_xz.distance_to(Vector2(_checkpoints[6].x, _checkpoints[6].z)) < 42.0)
 
-	if hit_next or hit_shortcut_skip:
+	if hit_next or hit_shortcut_skip or hit_after:
 		if hit_shortcut_skip:
 			_last_cp_idx = 6
 			_next_cp = 7 % _checkpoints.size()
@@ -1273,6 +1372,9 @@ func _update_checkpoints() -> void:
 			else:
 				_show_banner("⚡ ¡ATAJO DE TIERRA SUPERADO!", Color(0.18, 0.95, 1.0, 1.0), 1.5)
 			car.play_countdown_beep(780.0, 0.14)
+		elif hit_after:
+			_last_cp_idx = after_idx
+			_next_cp = (after_idx + 1) % _checkpoints.size()
 		elif _next_cp == 0:
 			# Crossed Start/Finish line after full valid lap!
 			_last_cp_idx = 0

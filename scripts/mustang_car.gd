@@ -8,10 +8,10 @@ signal wrecked()
 @export var max_brake_force: float = 78.0
 @export var base_max_speed_kmh: float = 195.0
 @export var nitro_max_speed_kmh: float = 248.0
-@export var max_steer_low_speed: float = 0.36
-@export var max_steer_high_speed: float = 0.09
-@export var steer_speed: float = 2.4
-@export var steer_return_speed: float = 4.6
+@export var max_steer_low_speed: float = 0.44
+@export var max_steer_high_speed: float = 0.16
+@export var steer_speed: float = 3.6
+@export var steer_return_speed: float = 6.2
 
 @onready var wheel_fl: VehicleWheel3D = $Wheel_FL
 @onready var wheel_fr: VehicleWheel3D = $Wheel_FR
@@ -87,7 +87,7 @@ func _ready() -> void:
 	contact_monitor = true
 	max_contacts_reported = 6
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, -0.35, 0.10)
+	center_of_mass = Vector3(0.0, -0.46, 0.14)
 	cam_rig.top_level = true
 	camera.top_level = true
 	_snap_camera_behind_car()
@@ -167,8 +167,10 @@ func _apply_garage_upgrades_and_paint() -> void:
 		w.wheel_radius = float(phys["wheel_radius"])
 		w.wheel_rest_length = float(phys["rest_length"])
 		w.suspension_travel = float(phys["travel"])
-		w.suspension_stiffness = 68.0 if vid == "ford_raptor" else 62.0
-		w.suspension_max_force = 24000.0 if vid == "ford_raptor" else 18000.0
+		w.suspension_stiffness = 78.0 if vid == "ford_raptor" else 74.0
+		w.suspension_max_force = 26000.0 if vid == "ford_raptor" else 21000.0
+		w.damping_compression = 4.2
+		w.damping_relaxation = 4.8
 
 	var col_node := get_node_or_null("ChassisCollision") as CollisionShape3D
 	if col_node and col_node.shape is BoxShape3D:
@@ -483,19 +485,19 @@ func _physics_process(delta: float) -> void:
 			surface_counts[surf] += 1
 
 		var is_rear: bool = (i >= 2)
-		var base_grip: float = 3.05 if not is_rear else 2.72
+		var base_grip: float = 3.85 if not is_rear else 3.45
 		if surf == "GRAVEL":
-			base_grip = 1.95 if not is_rear else 1.62
-			offroad_drag += 0.25
-			roughness_shake += 0.35
+			base_grip = 2.35 if not is_rear else 2.02
+			offroad_drag += 0.22
+			roughness_shake += 0.30
 		elif surf == "DIRT":
-			base_grip = 1.38 if not is_rear else 1.12
-			offroad_drag += 0.65
-			roughness_shake += 0.75
+			base_grip = 1.72 if not is_rear else 1.45
+			offroad_drag += 0.52
+			roughness_shake += 0.65
 
 		if is_rear and handbrake:
-			w.wheel_friction_slip = base_grip * 0.38
-			w.brake = max_brake_force * 1.45
+			w.wheel_friction_slip = base_grip * 0.42
+			w.brake = max_brake_force * 1.25
 		else:
 			w.wheel_friction_slip = base_grip
 			w.brake = 0.0
@@ -572,10 +574,10 @@ func _physics_process(delta: float) -> void:
 		elif speed_kmh < top_spd:
 			engine_force = throttle_in * max_engine_force * power_mult
 			brake = 0.0
-			# Smooth, progressive everyday racing acceleration (~4.2s 0-100 km/h) + hill assist
+			# Smooth, punchy arcade-sim acceleration (~3.2s 0-100 km/h) + Nitro kick
 			if grounded:
-				var speed_falloff: float = clampf(1.0 - (speed_kmh / (top_spd * 1.08)), 0.14, 1.0)
-				var thrust_acc: float = (4.6 if not nitro_active else 11.5) * speed_falloff
+				var speed_falloff: float = clampf(1.0 - (speed_kmh / (top_spd * 1.06)), 0.16, 1.0)
+				var thrust_acc: float = (6.2 if not nitro_active else 13.5) * speed_falloff
 				apply_central_force(forward_dir * (mass * thrust_acc))
 		else:
 			engine_force = 0.0
@@ -598,21 +600,21 @@ func _physics_process(delta: float) -> void:
 		engine_force = 0.0
 		brake = 3.5 if speed_kmh > 1.5 else 14.0
 
-	# Calm, natural steering feel: front tires do the work with only gentle stabilizing assist
-	if grounded and speed_kmh > 3.5:
+	# Crisp, grounded arcade-sim cornering: strong bite + controllable tail + zero fighting drag!
+	if grounded and speed_kmh > 3.0:
 		var dir_sign: float = 1.0 if forward_speed >= -0.5 else -1.0
+		var mass_scale: float = mass / 1280.0
 		if absf(steer_in) > 0.01:
-			var steer_ratio: float = clampf(absf(_current_steer) / maxf(max_steer, 0.01), 0.0, 1.0)
-			var turn_strength: float = lerpf(1500.0, 950.0, speed_t) * steer_ratio * (1.55 if handbrake else 1.0)
+			var steer_ratio: float = clampf(absf(_current_steer) / maxf(max_steer, 0.01), 0.15, 1.0)
+			var turn_strength: float = lerpf(2800.0, 1650.0, speed_t) * mass_scale * steer_ratio * (1.42 if handbrake else 1.0)
 			apply_torque(global_transform.basis.y * (steer_in * dir_sign * turn_strength))
-		# Clean lateral grip & smooth straight-line self-centering
-		var lat_damp: float = 1.45 if (handbrake or dominant_surface == "DIRT") else (2.2 if dominant_surface == "GRAVEL" else 3.6)
-		apply_central_force(-right_dir * (lateral_speed * mass * lat_damp * 0.40))
+		# Clean progressive lateral grip (planted on asphalt, playful slide on handbrake/gravel)
+		var lat_damp: float = 1.55 if (handbrake or dominant_surface == "DIRT") else (2.4 if dominant_surface == "GRAVEL" else 4.2)
+		apply_central_force(-right_dir * (lateral_speed * mass * lat_damp * 0.44))
 		if absf(steer_in) < 0.05:
-			apply_torque(-global_transform.basis.y * (angular_velocity.y * mass * 3.8))
+			apply_torque(-global_transform.basis.y * (angular_velocity.y * mass * 2.8))
 		else:
-			# Prevent over-rotation / spinout when turning steadily
-			apply_torque(-global_transform.basis.y * (angular_velocity.y * mass * 1.4))
+			apply_torque(-global_transform.basis.y * (angular_velocity.y * mass * 0.85))
 
 	if offroad_drag > 0.0 and speed_kmh > 16.0:
 		apply_central_force(-linear_velocity.normalized() * (offroad_drag * _offroad_drag_mult * speed_kmh * 12.0))
