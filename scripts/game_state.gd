@@ -14,6 +14,11 @@ var perf_preset: int = 0  # 0 = ESTABLE 40, 1 = 60 FPS FIJOS, 2 = CALIDAD 30
 var launch_from_garage: bool = false
 var is_mobile_device: bool = false
 var force_mobile_hud: bool = false
+var preloaded_race_assets: Dictionary = {}
+
+
+func clear_preloaded_race_assets() -> void:
+	preloaded_race_assets.clear()
 
 
 func _ready() -> void:
@@ -143,9 +148,11 @@ func logout() -> void:
 
 
 func get_profile() -> Dictionary:
+	if profiles.is_empty():
+		_load_profiles()
 	if current_user == "" or not profiles.has(current_user):
 		current_user = "RACER_FORD"
-	return profiles[current_user]
+	return profiles.get(current_user, {})
 
 
 func get_vehicle_upgrades(veh_id: String) -> Dictionary:

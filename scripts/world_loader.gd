@@ -89,6 +89,9 @@ var _warmup_layer: CanvasLayer
 var _warmup_bar: ProgressBar
 var _warmup_timer: float = 0.0
 var _warmup_done: bool = false
+var _hud_last_hp_bucket: int = -1
+var _hud_last_surf: String = ""
+var _hud_last_wheel_cols: Dictionary = {}
 
 # Dynamic Cameras & UI overlays
 var _cinematic_cam: Camera3D
@@ -119,20 +122,23 @@ func _ready() -> void:
 	var tid: String = str(gs.selected_track_id) if gs else "sunset_canyon"
 	_track_info = VehiclesDB.TRACKS.get(tid, VehiclesDB.TRACKS["sunset_canyon"])
 
-	# Swap circuit GLB dynamically when Neon Harbor Speedway (or another track) is selected!
-	if tid != "sunset_canyon":
-		var new_tr_scene := load(str(_track_info["glb"])) as PackedScene
-		if new_tr_scene:
-			if circuit_root:
-				circuit_root.name = "OldCircuit"
-				circuit_root.queue_free()
-			var new_tr := new_tr_scene.instantiate() as Node3D
-			new_tr.name = "ActiveCircuit"
-			add_child(new_tr)
-			circuit_root = new_tr
+	# Instantiate selected baked circuit scene (preloaded from Garage or fallback load)
+	var pre: Dictionary = gs.preloaded_race_assets if gs and "preloaded_race_assets" in gs else {}
+	var new_tr_scene := (pre.get("track_scene") as PackedScene) if pre.has("track_scene") else (load(str(_track_info["glb"])) as PackedScene)
+	if new_tr_scene:
+		if circuit_root:
+			circuit_root.name = "OldCircuit"
+			circuit_root.queue_free()
+		var new_tr := new_tr_scene.instantiate() as Node3D
+		new_tr.name = "ActiveCircuit"
+		add_child(new_tr)
+		circuit_root = new_tr
+	if gs and gs.has_method("clear_preloaded_race_assets"):
+		gs.clear_preloaded_race_assets()
 
 	_apply_track_atmosphere(_track_info)
-	_setup_circuit_colliders_and_checkpoints(circuit_root)
+	if not circuit_root.has_meta("baked_colliders"):
+		_setup_circuit_colliders_and_checkpoints(circuit_root)
 	_build_safety_floor_net()
 	var cp_nodes: Array[Node3D] = []
 	_collect_checkpoints(circuit_root, cp_nodes)
@@ -211,7 +217,7 @@ func _apply_perf_preset(idx: int) -> void:
 		if vp:
 			vp.scaling_3d_scale = (0.72 if mobile_flag else 0.85) if is_web else 0.72
 		if sun_light:
-			sun_light.shadow_enabled = not (is_web and mobile_flag)
+			sun_light.shadow_enabled = not is_web
 			sun_light.directional_shadow_max_distance = 50.0
 		if car and car.camera:
 			car.camera.far = 420.0
@@ -1279,14 +1285,17 @@ func _update_gameplay_hud() -> void:
 	var hp_i: int = int(round(car.health))
 	_health_bar.value = car.health
 	_health_text.text = "INTEGRIDAD: %d%%" % hp_i
-	var fill_st := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	if fill_st:
-		if hp_i > 60:
-			fill_st.bg_color = Color(0.22, 0.90, 0.48, 1.0)
-		elif hp_i > 30:
-			fill_st.bg_color = Color(1.0, 0.68, 0.16, 1.0)
-		else:
-			fill_st.bg_color = Color(1.0, 0.22, 0.18, 1.0)
+	var hp_bucket: int = 2 if hp_i > 60 else (1 if hp_i > 30 else 0)
+	if hp_bucket != _hud_last_hp_bucket:
+		_hud_last_hp_bucket = hp_bucket
+		var fill_st := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+		if fill_st:
+			if hp_bucket == 2:
+				fill_st.bg_color = Color(0.22, 0.90, 0.48, 1.0)
+			elif hp_bucket == 1:
+				fill_st.bg_color = Color(1.0, 0.68, 0.16, 1.0)
+			else:
+				fill_st.bg_color = Color(1.0, 0.22, 0.18, 1.0)
 
 	# Live Circular Radar Minimap update
 	if _radar_map and _radar_map.visible and car:
@@ -1320,16 +1329,18 @@ func _update_gameplay_hud() -> void:
 		drift_popup.visible = false
 
 	# Live 4-wheel surface & grip analytics
-	var surf_es: String = "ASFALTO (AGARRE ALTO)"
-	var surf_col := Color(0.28, 0.82, 1.0, 1.0)
-	if car.dominant_surface == "GRAVEL":
-		surf_es = "GRAVA / ATAJO (POLVO)"
-		surf_col = Color(1.0, 0.72, 0.22, 1.0)
-	elif car.dominant_surface == "DIRT":
-		surf_es = "TIERRA OFF-ROAD (BAJO AGARRE)"
-		surf_col = Color(1.0, 0.35, 0.25, 1.0)
-	surf_badge.text = "TERRENO: %s" % surf_es
-	surf_badge.add_theme_color_override("font_color", surf_col)
+	if car.dominant_surface != _hud_last_surf:
+		_hud_last_surf = car.dominant_surface
+		var surf_es: String = "ASFALTO (AGARRE ALTO)"
+		var surf_col := Color(0.28, 0.82, 1.0, 1.0)
+		if car.dominant_surface == "GRAVEL":
+			surf_es = "GRAVA / ATAJO (POLVO)"
+			surf_col = Color(1.0, 0.72, 0.22, 1.0)
+		elif car.dominant_surface == "DIRT":
+			surf_es = "TIERRA OFF-ROAD (BAJO AGARRE)"
+			surf_col = Color(1.0, 0.35, 0.25, 1.0)
+		surf_badge.text = "TERRENO: %s" % surf_es
+		surf_badge.add_theme_color_override("font_color", surf_col)
 	drift_angle_lbl.text = "Ángulo derrape: %.1f°  |  Nitro: %d%%" % [car.drift_angle_deg, int(car.nitro)]
 
 	for wname in ["FL", "FR", "RL", "RR"]:
@@ -1340,12 +1351,15 @@ func _update_gameplay_hud() -> void:
 		var skidding: bool = bool(info.get("skidding", false))
 		var short_s: String = "ASF" if s == "ASPHALT" else ("GRV" if s == "GRAVEL" else "TIE")
 		lbl.text = "%s: %s\n%d%%" % [wname, short_s, grip_pct]
-		if s == "DIRT" or grip_pct < 45:
-			lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.28, 1.0))
-		elif s == "GRAVEL" or skidding:
-			lbl.add_theme_color_override("font_color", Color(1.0, 0.76, 0.24, 1.0))
-		else:
-			lbl.add_theme_color_override("font_color", Color(0.32, 0.94, 0.65, 1.0))
+		var col_bucket: int = 2 if (s == "DIRT" or grip_pct < 45) else (1 if (s == "GRAVEL" or skidding) else 0)
+		if int(_hud_last_wheel_cols.get(wname, -1)) != col_bucket:
+			_hud_last_wheel_cols[wname] = col_bucket
+			if col_bucket == 2:
+				lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.28, 1.0))
+			elif col_bucket == 1:
+				lbl.add_theme_color_override("font_color", Color(1.0, 0.76, 0.24, 1.0))
+			else:
+				lbl.add_theme_color_override("font_color", Color(0.32, 0.94, 0.65, 1.0))
 
 
 func _update_checkpoints() -> void:

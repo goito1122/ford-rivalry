@@ -1,11 +1,7 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/world_loader.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/mustang_car.gd" id="2_car"]
-[ext_resource type="PackedScene" path="res://assets/models/sunset_circuit.glb" id="3_env"]
-[ext_resource type="PackedScene" path="res://assets/models/mustang_chassis.glb" id="4_chassis"]
-[ext_resource type="PackedScene" path="res://assets/models/mustang_wheel_left.glb" id="5_wheel_l"]
-[ext_resource type="PackedScene" path="res://assets/models/mustang_wheel_right.glb" id="6_wheel_r"]
 
 [sub_resource type="PhysicsMaterial" id="Car_phys_mat"]
 friction = 0.04
@@ -97,7 +93,7 @@ shadow_enabled = true
 directional_shadow_mode = 0
 directional_shadow_max_distance = 55.0
 
-[node name="SunsetCircuit" parent="." instance=ExtResource("3_env")]
+[node name="SunsetCircuit" type="Node3D" parent="."]
 
 [node name="MustangCar" type="VehicleBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 0.42, 0.0)
@@ -106,7 +102,7 @@ physics_material_override = SubResource("Car_phys_mat")
 continuous_cd = true
 script = ExtResource("2_car")
 
-[node name="ChassisMesh" parent="MustangCar" instance=ExtResource("4_chassis")]
+[node name="ChassisMesh" type="Node3D" parent="MustangCar"]
 
 [node name="ChassisCollision" type="CollisionShape3D" parent="MustangCar"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.90, 0)
@@ -140,8 +136,6 @@ suspension_max_force = 18000.0
 damping_compression = 3.2
 damping_relaxation = 3.8
 
-[node name="WheelMesh" parent="MustangCar/Wheel_FL" instance=ExtResource("5_wheel_l")]
-
 [node name="Wheel_FR" type="VehicleWheel3D" parent="MustangCar"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.795, 0.44, 1.359)
 use_as_traction = true
@@ -155,8 +149,6 @@ suspension_max_force = 18000.0
 damping_compression = 3.2
 damping_relaxation = 3.8
 
-[node name="WheelMesh" parent="MustangCar/Wheel_FR" instance=ExtResource("6_wheel_r")]
-
 [node name="Wheel_RL" type="VehicleWheel3D" parent="MustangCar"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.812, 0.44, -1.359)
 use_as_traction = true
@@ -169,8 +161,6 @@ suspension_max_force = 18000.0
 damping_compression = 3.2
 damping_relaxation = 3.8
 
-[node name="WheelMesh" parent="MustangCar/Wheel_RL" instance=ExtResource("5_wheel_l")]
-
 [node name="Wheel_RR" type="VehicleWheel3D" parent="MustangCar"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.812, 0.44, -1.359)
 use_as_traction = true
@@ -182,8 +172,6 @@ suspension_stiffness = 62.0
 suspension_max_force = 18000.0
 damping_compression = 3.2
 damping_relaxation = 3.8
-
-[node name="WheelMesh" parent="MustangCar/Wheel_RR" instance=ExtResource("6_wheel_r")]
 
 [node name="CameraRig" type="Node3D" parent="MustangCar"]
 

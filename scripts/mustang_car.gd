@@ -80,6 +80,7 @@ var _beep_phase: float = 0.0
 var _crash_timer: float = 0.0
 var _crash_gain: float = 0.0
 var _launch_boost_timer: float = 0.0
+var _wheel_p_state: Array[int] = [-1, -1, -1, -1]
 
 
 func _ready() -> void:
@@ -120,31 +121,31 @@ func _apply_garage_upgrades_and_paint() -> void:
 	var hnd_lv: int = int(u.get("handling", 0))
 	var nit_lv: int = int(u.get("nitro", 0))
 
-	# Swap 3D chassis & 4 wheels if Territory or F-150 Raptor is selected!
-	if vid != "mustang_dark_horse":
-		var old_ch := get_node_or_null("ChassisMesh")
-		if old_ch:
-			old_ch.name = "OldChassis"
-			old_ch.queue_free()
-		var new_ch_scene := load(str(vinfo["chassis_glb"])) as PackedScene
-		if new_ch_scene:
-			var new_ch := new_ch_scene.instantiate()
-			new_ch.name = "ChassisMesh"
-			add_child(new_ch)
+	# Always instantiate selected vehicle chassis & 4 wheels (preloaded from Garage or fallback load)
+	var pre: Dictionary = gs.preloaded_race_assets if gs and "preloaded_race_assets" in gs else {}
+	var old_ch := get_node_or_null("ChassisMesh")
+	if old_ch:
+		old_ch.name = "OldChassis"
+		old_ch.queue_free()
+	var new_ch_scene := (pre.get("chassis_scene") as PackedScene) if pre.has("chassis_scene") else (load(str(vinfo["chassis_glb"])) as PackedScene)
+	if new_ch_scene:
+		var new_ch := new_ch_scene.instantiate()
+		new_ch.name = "ChassisMesh"
+		add_child(new_ch)
 
-		var wl_scene := load(str(vinfo["wheel_l_glb"])) as PackedScene
-		var wr_scene := load(str(vinfo["wheel_r_glb"])) as PackedScene
-		for i in range(4):
-			var w: VehicleWheel3D = _wheels[i]
-			var old_wm := w.get_node_or_null("WheelMesh")
-			if old_wm:
-				old_wm.name = "OldWM"
-				old_wm.queue_free()
-			var wsc: PackedScene = wl_scene if (i == 0 or i == 2) else wr_scene
-			if wsc:
-				var wm := wsc.instantiate()
-				wm.name = "WheelMesh"
-				w.add_child(wm)
+	var wl_scene := (pre.get("wheel_l_scene") as PackedScene) if pre.has("wheel_l_scene") else (load(str(vinfo["wheel_l_glb"])) as PackedScene)
+	var wr_scene := (pre.get("wheel_r_scene") as PackedScene) if pre.has("wheel_r_scene") else (load(str(vinfo["wheel_r_glb"])) as PackedScene)
+	for i in range(4):
+		var w: VehicleWheel3D = _wheels[i]
+		var old_wm := w.get_node_or_null("WheelMesh")
+		if old_wm:
+			old_wm.name = "OldWM"
+			old_wm.queue_free()
+		var wsc: PackedScene = wl_scene if (i == 0 or i == 2) else wr_scene
+		if wsc:
+			var wm := wsc.instantiate()
+			wm.name = "WheelMesh"
+			w.add_child(wm)
 
 	# Apply exact per-vehicle wheel geometry, suspension, collision box & Nitro exhaust positions
 	mass = float(phys["mass"])
@@ -512,16 +513,25 @@ func _physics_process(delta: float) -> void:
 		}
 
 		var p: CPUParticles3D = _wheel_particles[i]
-		var qm := p.mesh as QuadMesh
-		var mat := qm.material as StandardMaterial3D
+		var p_state: int = 0
 		if in_contact and speed_kmh > 18.0 and (surf == "GRAVEL" or surf == "DIRT"):
-			mat.albedo_color = Color(0.72, 0.52, 0.34, 0.45) if surf == "GRAVEL" else Color(0.56, 0.36, 0.22, 0.52)
-			p.emitting = true
+			p_state = 1 if surf == "GRAVEL" else 2
 		elif skidding and speed_kmh > 25.0:
-			mat.albedo_color = Color(0.88, 0.89, 0.92, 0.42)
-			p.emitting = true
-		else:
-			p.emitting = false
+			p_state = 3
+		if p_state != _wheel_p_state[i]:
+			_wheel_p_state[i] = p_state
+			if p_state > 0:
+				var qm := p.mesh as QuadMesh
+				var mat := qm.material as StandardMaterial3D
+				if p_state == 1:
+					mat.albedo_color = Color(0.72, 0.52, 0.34, 0.45)
+				elif p_state == 2:
+					mat.albedo_color = Color(0.56, 0.36, 0.22, 0.52)
+				else:
+					mat.albedo_color = Color(0.88, 0.89, 0.92, 0.42)
+				p.emitting = true
+			else:
+				p.emitting = false
 
 	if surface_counts["DIRT"] >= 2:
 		dominant_surface = "DIRT"

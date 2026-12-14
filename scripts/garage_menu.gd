@@ -38,6 +38,16 @@ var _load_bar: ProgressBar
 var _load_spin_lbl: Label
 var _is_async_loading: bool = false
 var _spin_t: float = 0.0
+var _load_queue: Array = []
+var _load_idx: int = 0
+var _load_requested: bool = false
+var _load_labels: Dictionary = {
+	"track_scene": "Cargando circuito 3D...",
+	"chassis_scene": "Cargando carrocería del vehículo...",
+	"wheel_l_scene": "Cargando neumáticos...",
+	"wheel_r_scene": "Preparando suspensión...",
+	"race_scene": "Iniciando escena de carrera...",
+}
 
 
 func _ready() -> void:
@@ -759,14 +769,23 @@ func _on_start_race() -> void:
 		return
 	var tinfo: Dictionary = VehiclesDB.TRACKS.get(GameState.selected_track_id, VehiclesDB.TRACKS["sunset_canyon"])
 	GameState.launch_from_garage = true
+	GameState.clear_preloaded_race_assets()
 	if _load_title_lbl:
 		_load_title_lbl.text = "CARGANDO %s\n%s %s" % [str(tinfo["name"]), vinfo["brand"], vinfo["name"]]
 	if _load_bar:
-		_load_bar.value = 12.0
+		_load_bar.value = 10.0
 	_loading_overlay.visible = true
 	_is_async_loading = true
 	_spin_t = 0.0
-	ResourceLoader.load_threaded_request(RACE_SCENE)
+	_load_queue = [
+		["track_scene", str(tinfo["glb"])],
+		["chassis_scene", str(vinfo["chassis_glb"])],
+		["wheel_l_scene", str(vinfo["wheel_l_glb"])],
+		["wheel_r_scene", str(vinfo["wheel_r_glb"])],
+		["race_scene", RACE_SCENE],
+	]
+	_load_idx = 0
+	_load_requested = false
 
 
 func _toast(txt: String, col: Color) -> void:
@@ -783,24 +802,45 @@ func _process(delta: float) -> void:
 			_toast_lbl.visible = false
 	if _is_async_loading:
 		_spin_t += delta
-		var prog := []
-		var st := ResourceLoader.load_threaded_get_status(RACE_SCENE, prog)
-		var pct: float = (float(prog[0]) * 85.0 + 10.0) if prog.size() > 0 else minf(92.0, 15.0 + _spin_t * 35.0)
 		var glyphs := ["|", "/", "-", "\\"]
 		var g: String = glyphs[int(_spin_t * 10.0) % 4]
-		if _load_bar:
-			_load_bar.value = maxf(_load_bar.value, pct)
-		if _load_spin_lbl:
-			_load_spin_lbl.text = "[ %s ] Cargando circuito, modelos 3D y fisicas... %d%%" % [g, int(_load_bar.value)]
-		if st == ResourceLoader.THREAD_LOAD_LOADED:
+		if _load_idx >= _load_queue.size():
 			_is_async_loading = false
-			if _load_bar:
-				_load_bar.value = 100.0
-			var packed := ResourceLoader.load_threaded_get(RACE_SCENE) as PackedScene
+			var packed := GameState.preloaded_race_assets.get("race_scene") as PackedScene
 			if packed:
 				get_tree().change_scene_to_packed(packed)
 			else:
 				get_tree().change_scene_to_file(RACE_SCENE)
+			return
+
+		var entry: Array = _load_queue[_load_idx]
+		var key: String = str(entry[0])
+		var res_path: String = str(entry[1])
+		if not _load_requested:
+			_load_requested = true
+			ResourceLoader.load_threaded_request(res_path)
+			var base_pct: float = 10.0 + (float(_load_idx) / float(_load_queue.size())) * 85.0
+			if _load_bar:
+				_load_bar.value = maxf(_load_bar.value, base_pct)
+			if _load_spin_lbl:
+				_load_spin_lbl.text = "[ %s ] %s %d%%" % [g, str(_load_labels.get(key, "Cargando...")), int(_load_bar.value)]
+			return
+
+		var prog := []
+		var st := ResourceLoader.load_threaded_get_status(res_path, prog)
+		var step_span: float = 85.0 / float(_load_queue.size())
+		var sub_p: float = float(prog[0]) if prog.size() > 0 else 0.5
+		var pct: float = 10.0 + (float(_load_idx) + sub_p) * step_span
+		if _load_bar:
+			_load_bar.value = maxf(_load_bar.value, pct)
+		if _load_spin_lbl:
+			_load_spin_lbl.text = "[ %s ] %s %d%%" % [g, str(_load_labels.get(key, "Cargando...")), int(_load_bar.value)]
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			GameState.preloaded_race_assets[key] = ResourceLoader.load_threaded_get(res_path)
+			_load_idx += 1
+			_load_requested = false
+			if _load_idx >= _load_queue.size() and _load_bar:
+				_load_bar.value = 100.0
 		elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			_is_async_loading = false
-			get_tree().change_scene_to_file(RACE_SCENE)
+			_load_idx += 1
+			_load_requested = false
