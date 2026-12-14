@@ -56,6 +56,10 @@ var nitro_active: bool = false
 var health: float = 100.0
 var is_wrecked: bool = false
 var crash_count: int = 0
+var scrape_count: int = 0
+var impact_count: int = 0
+var total_damage_taken: float = 0.0
+var worst_impact_kmh: float = 0.0
 var drift_angle_deg: float = 0.0
 var is_drifting: bool = false
 var current_drift_pts: float = 0.0
@@ -80,6 +84,20 @@ var _beep_timer: float = 0.0
 var _beep_phase: float = 0.0
 var _crash_timer: float = 0.0
 var _crash_gain: float = 0.0
+var _crash_thud_timer: float = 0.0
+var _crash_thud_phase: float = 0.0
+var _crash_thud_freq: float = 82.0
+var _chassis_node: Node3D
+var _chassis_base_pos: Vector3 = Vector3.ZERO
+var _chassis_base_rot: Vector3 = Vector3.ZERO
+var _crash_anim_t: float = 0.0
+var _crash_anim_dur: float = 0.36
+var _crash_anim_dir_local: Vector3 = Vector3.ZERO
+var _crash_anim_strength: float = 0.0
+var _impact_fov_kick: float = 0.0
+var _in_wall_contact: bool = false
+var _wall_grace_timer: float = 0.0
+var _peak_contact_kmh: float = 0.0
 var _launch_boost_timer: float = 0.0
 var _wheel_p_state: Array[int] = [-1, -1, -1, -1]
 var _air_time: float = 0.0
@@ -138,6 +156,9 @@ func _apply_garage_upgrades_and_paint() -> void:
 		var new_ch := new_ch_scene.instantiate()
 		new_ch.name = "ChassisMesh"
 		add_child(new_ch)
+		_chassis_node = new_ch
+		_chassis_base_pos = new_ch.position
+		_chassis_base_rot = new_ch.rotation
 
 	var wl_scene := (pre.get("wheel_l_scene") as PackedScene) if pre.has("wheel_l_scene") else (load(str(vinfo["wheel_l_glb"])) as PackedScene)
 	var wr_scene := (pre.get("wheel_r_scene") as PackedScene) if pre.has("wheel_r_scene") else (load(str(vinfo["wheel_r_glb"])) as PackedScene)
@@ -356,6 +377,10 @@ func reset_for_new_race() -> void:
 	nitro = 100.0
 	is_wrecked = false
 	crash_count = 0
+	scrape_count = 0
+	impact_count = 0
+	total_damage_taken = 0.0
+	worst_impact_kmh = 0.0
 	max_speed_reached = 0.0
 	total_drift_score = 0
 	current_drift_pts = 0.0
@@ -372,6 +397,11 @@ func respawn_at_checkpoint(cp_pos: Vector3, look_target: Vector3, full_repair: b
 	is_wrecked = false
 	_upside_down_timer = 0.0
 	_impact_cooldown = 0.8
+	_air_time = 0.0
+	_ramp_launch_grace = 0.0
+	_launched_off_ramp = false
+	_boost_pad_timer = 0.0
+	_launch_boost_timer = 0.0
 	var flat_dir := Vector3(look_target.x - cp_pos.x, 0.0, look_target.z - cp_pos.z)
 	if flat_dir.length() < 0.1:
 		flat_dir = Vector3(0.0, 0.0, 1.0)
@@ -413,6 +443,10 @@ func _physics_process(delta: float) -> void:
 		_beep_timer = maxf(0.0, _beep_timer - delta)
 	if _crash_timer > 0.0:
 		_crash_timer = maxf(0.0, _crash_timer - delta)
+	if _crash_thud_timer > 0.0:
+		_crash_thud_timer = maxf(0.0, _crash_thud_timer - delta)
+	if _crash_timer <= 0.0 and _crash_thud_timer <= 0.0:
+		_crash_gain = 0.0
 	if _launch_boost_timer > 0.0:
 		_launch_boost_timer = maxf(0.0, _launch_boost_timer - delta)
 	if _ramp_launch_grace > 0.0:
@@ -421,8 +455,25 @@ func _physics_process(delta: float) -> void:
 		_boost_pad_timer = maxf(0.0, _boost_pad_timer - delta)
 	if _impact_cooldown > 0.0:
 		_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
+	if _wall_grace_timer > 0.0:
+		_wall_grace_timer = maxf(0.0, _wall_grace_timer - delta)
+		if _wall_grace_timer <= 0.0:
+			_in_wall_contact = false
+			_peak_contact_kmh = 0.0
 	if _impact_shake > 0.0:
-		_impact_shake = maxf(0.0, _impact_shake - delta * 2.4)
+		_impact_shake = maxf(0.0, _impact_shake - delta * 2.5)
+	if _impact_fov_kick > 0.0:
+		_impact_fov_kick = maxf(0.0, _impact_fov_kick - delta * 14.0)
+	if _crash_anim_t > 0.0:
+		_crash_anim_t = maxf(0.0, _crash_anim_t - delta)
+		if _chassis_node:
+			var u: float = 1.0 - (_crash_anim_t / maxf(_crash_anim_dur, 0.05))
+			var wv: float = sin(u * PI * 3.5) * exp(-3.4 * u) * _crash_anim_strength
+			_chassis_node.position = _chassis_base_pos + _crash_anim_dir_local * (0.14 * wv)
+			_chassis_node.rotation = _chassis_base_rot + Vector3(-_crash_anim_dir_local.z * 0.09 * wv, 0.0, _crash_anim_dir_local.x * 0.14 * wv)
+			if _crash_anim_t <= 0.0:
+				_chassis_node.position = _chassis_base_pos
+				_chassis_node.rotation = _chassis_base_rot
 
 	# Locked on starting grid or post-race / wrecked state
 	if not controls_enabled or is_wrecked:
@@ -739,13 +790,13 @@ func _physics_process(delta: float) -> void:
 	# Engine smoke when health is critically low
 	_damage_smoke.emitting = (health < 38.0) or is_wrecked
 
-	# Check valley lake drop or upside-down flip!
+	# Check valley lake drop or upside-down flip (non-collision wrecks: never inflate impact_count or worst_impact_kmh!)
 	if global_position.y < -9.5:
-		_trigger_wreck(110.0)
+		_trigger_wreck(0.0, false)
 	elif global_transform.basis.y.y < -0.25:
 		_upside_down_timer += delta
 		if _upside_down_timer > 1.2:
-			_trigger_wreck(85.0)
+			_trigger_wreck(0.0, false)
 	else:
 		_upside_down_timer = 0.0
 
@@ -778,55 +829,72 @@ func _physics_process(delta: float) -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
-	# 1) REAL CONTACT-NORMAL CRASH PHYSICS (smooth wall-slide, controlled rebound, ZERO underground tunneling!)
+	# 1) REAL CONTACT-NORMAL CRASH PHYSICS (normal closing speed, zero push when separating, grouped continuous contact!)
 	var c_count: int = state.get_contact_count()
 	if c_count > 0:
 		var best_wall_normal := Vector3.ZERO
 		var hit_wall_surf := false
+		var contact_local_sum := Vector3.ZERO
+		var contact_local_cnt: int = 0
 		for i in range(c_count):
 			var n: Vector3 = state.get_contact_local_normal(i)
 			var obj := state.get_contact_collider_object(i)
 			var is_wall_meta: bool = (obj is Node and obj.has_meta("surface") and str(obj.get_meta("surface")) == "WALL")
-			# Treat any tagged WALL or steep vertical face (abs(n.y) < 0.45) as a side/frontal crash barrier!
 			if is_wall_meta or absf(n.y) < 0.45:
 				var nf := Vector3(n.x, 0.0, n.z)
 				if nf.length() > 0.05:
 					best_wall_normal += nf.normalized()
 					hit_wall_surf = true
+					# get_contact_local_position() returns GLOBAL world position in Godot 4; convert via affine_inverse() BEFORE origin push!
+					contact_local_sum += state.transform.affine_inverse() * state.get_contact_local_position(i)
+					contact_local_cnt += 1
 
 		if hit_wall_surf and best_wall_normal.length() > 0.05:
 			var n_flat: Vector3 = best_wall_normal.normalized()
 			var v_in: Vector3 = _prev_velocity
 			var v_in_flat := Vector3(v_in.x, 0.0, v_in.z)
-			# Perpendicular closing speed into the wall (km/h)
-			var into_wall_ms: float = maxf(0.0, -v_in_flat.dot(n_flat))
-			var into_wall_kmh: float = into_wall_ms * 3.6
+			# True incoming normal speed into barrier (km/h); <= 0 means already separating!
+			var closing_ms: float = -v_in_flat.dot(n_flat)
+			var into_wall_kmh: float = maxf(0.0, closing_ms) * 3.6
 			var total_kmh: float = v_in_flat.length() * 3.6
 
-			# Decompose velocity into wall-tangent (forgiving arcade wall-slide) + controlled inward bounce
-			var tangent_vel: Vector3 = v_in_flat - n_flat * v_in_flat.dot(n_flat)
-			var keep_tangent: float = 0.95 if into_wall_kmh < 25.0 else (0.82 if into_wall_kmh < 65.0 else 0.48)
-			var bounce_ms: float = clampf(into_wall_ms * 0.22, 0.9, 5.2)
+			# Only apply wall-slide / bounce / nudge while actually closing into the wall (never when separating!)
+			if closing_ms > 0.15:
+				var tangent_vel: Vector3 = v_in_flat - n_flat * v_in_flat.dot(n_flat)
+				var keep_tangent: float = 0.96 if into_wall_kmh < 22.0 else (0.84 if into_wall_kmh < 65.0 else 0.52)
+				var bounce_ms: float = clampf(closing_ms * 0.24, 0.0, 5.5)
+				state.linear_velocity = Vector3(
+					tangent_vel.x * keep_tangent + n_flat.x * bounce_ms,
+					clampf(state.linear_velocity.y, -2.5, 2.2),
+					tangent_vel.z * keep_tangent + n_flat.z * bounce_ms
+				)
+				state.transform.origin += n_flat * clampf(closing_ms * 0.008, 0.015, 0.07)
+				state.angular_velocity = Vector3(
+					clampf(state.angular_velocity.x, -0.8, 0.8),
+					clampf(state.angular_velocity.y, -1.8, 1.8),
+					clampf(state.angular_velocity.z, -0.8, 0.8)
+				)
 
-			state.linear_velocity = Vector3(
-				tangent_vel.x * keep_tangent + n_flat.x * bounce_ms,
-				clampf(state.linear_velocity.y, -2.5, 2.2),
-				tangent_vel.z * keep_tangent + n_flat.z * bounce_ms
-			)
-			# Gently nudge chassis out of wall contact so it can NEVER penetrate through thin guardrails!
-			state.transform.origin += n_flat * 0.08
-			# Clamp violent collision spin so the car stays planted and controllable on all 4 wheels!
-			state.angular_velocity = Vector3(
-				clampf(state.angular_velocity.x, -0.8, 0.8),
-				clampf(state.angular_velocity.y, -1.8, 1.8),
-				clampf(state.angular_velocity.z, -0.8, 0.8)
-			)
-
-			# Apply fair, realistic racing damage based on perpendicular wall impact speed
-			if not is_wrecked and controls_enabled and _impact_cooldown <= 0.0 and (into_wall_kmh >= 20.0 or total_kmh >= 45.0):
-				var eff_kmh: float = maxf(into_wall_kmh, total_kmh * 0.30)
-				if eff_kmh >= 22.0:
-					_apply_crash_damage(eff_kmh)
+			# Group continuous contact so scraping doesn't repeatedly drain HP/Nitro, while still catching sharp new impacts!
+			var was_in_contact: bool = _in_wall_contact
+			_in_wall_contact = true
+			_wall_grace_timer = 0.18
+			var is_new_event: bool = (not was_in_contact) and (_impact_cooldown <= 0.0)
+			var is_sharp_spike: bool = was_in_contact and (into_wall_kmh >= 24.0) and (into_wall_kmh > _peak_contact_kmh + 18.0) and (_impact_cooldown <= 0.0)
+			if closing_ms > 0.15 and (is_new_event or is_sharp_spike):
+				_peak_contact_kmh = maxf(_peak_contact_kmh, into_wall_kmh)
+				var local_n: Vector3 = (state.transform.basis.inverse() * n_flat).normalized()
+				var raw_pt: Vector3 = (contact_local_sum / float(maxi(contact_local_cnt, 1)))
+				var spark_pos := Vector3(
+					clampf(raw_pt.x, -1.05, 1.05),
+					clampf(raw_pt.y, 0.28, 1.15),
+					clampf(raw_pt.z, -2.35, 2.35)
+				)
+				if not is_wrecked and controls_enabled:
+					if into_wall_kmh >= 18.0:
+						_apply_crash_damage(into_wall_kmh, local_n, spark_pos)
+					elif into_wall_kmh >= 4.0 or (is_new_event and total_kmh >= 28.0):
+						_apply_scrape_feedback(into_wall_kmh, total_kmh, local_n, spark_pos)
 
 	# 2) GLOBAL VELOCITY & ARCADE YAW STABILITY CLAMPS (prevents unintended flying, spin-out snaps & physics explosions!)
 	if state.linear_velocity.length() > 96.0:
@@ -871,45 +939,104 @@ func _check_collisions(_delta: float) -> void:
 	pass
 
 
-func _apply_crash_damage(impact_kmh: float) -> void:
-	_impact_cooldown = 0.55
-	crash_count += 1
+func _trigger_impact_visuals(strength: float, local_n: Vector3, spark_pos: Vector3) -> void:
+	var s01: float = clampf(strength, 0.2, 1.15)
+	_spark_particles.position = spark_pos
+	_spark_particles.direction = (Vector3(local_n.x, 0.55, local_n.z)).normalized()
+	_spark_particles.initial_velocity_min = lerpf(4.0, 9.0, s01)
+	_spark_particles.initial_velocity_max = lerpf(9.0, 20.0, s01)
+	_spark_particles.scale_amount_min = lerpf(0.6, 1.0, s01)
+	_spark_particles.scale_amount_max = lerpf(0.9, 1.6, s01)
 	_spark_particles.restart()
 	_spark_particles.emitting = true
 
-	if impact_kmh >= 112.0:
-		_trigger_wreck(impact_kmh)
+	_crash_anim_dir_local = Vector3(local_n.x, 0.0, local_n.z)
+	if _crash_anim_dir_local.length_squared() < 0.01:
+		_crash_anim_dir_local = Vector3(0.0, 0.0, -1.0)
+	else:
+		_crash_anim_dir_local = _crash_anim_dir_local.normalized()
+	_crash_anim_strength = clampf(strength, 0.18, 1.25)
+	_crash_anim_dur = lerpf(0.24, 0.44, clampf(strength, 0.0, 1.0))
+	_crash_anim_t = _crash_anim_dur
+	_impact_fov_kick = maxf(_impact_fov_kick, 3.6 * clampf(strength, 0.0, 1.0))
+
+
+func _apply_scrape_feedback(into_kmh: float, total_kmh: float, local_n: Vector3, spark_pos: Vector3) -> void:
+	_impact_cooldown = 0.22
+	scrape_count += 1
+	var sev: float = clampf(maxf(into_kmh / 22.0, total_kmh / 260.0) * 0.45, 0.18, 0.45)
+	_trigger_impact_visuals(sev, local_n, spark_pos)
+	var scrape_dmg: float = clampf((into_kmh - 10.0) * 0.20, 0.0, 1.6) if into_kmh >= 10.0 else 0.0
+	if scrape_dmg > 0.0:
+		var applied_s: float = minf(health, scrape_dmg)
+		health = maxf(0.0, health - scrape_dmg)
+		total_damage_taken += applied_s
+	_impact_shake = maxf(_impact_shake, 0.14 * sev)
+	var prev_active: bool = (_crash_timer > 0.0 or _crash_thud_timer > 0.0)
+	_crash_timer = maxf(_crash_timer, 0.12)
+	_crash_gain = maxf(_crash_gain, 0.22) if prev_active else 0.22
+	if health <= 0.0:
+		_trigger_wreck(into_kmh, false)
+	else:
+		impact_occurred.emit("SCRAPE", scrape_dmg, into_kmh)
+
+
+func _apply_crash_damage(impact_kmh: float, local_n: Vector3 = Vector3(0.0, 0.0, -1.0), spark_pos: Vector3 = Vector3(0.0, 0.65, 1.8)) -> void:
+	_impact_cooldown = 0.45
+	crash_count += 1
+	impact_count += 1
+	worst_impact_kmh = maxf(worst_impact_kmh, impact_kmh)
+	var sev: float = clampf((impact_kmh - 14.0) / 88.0, 0.25, 1.15)
+	_trigger_impact_visuals(sev, local_n, spark_pos)
+
+	if impact_kmh >= 110.0:
+		_trigger_wreck(impact_kmh, false)
 	elif impact_kmh >= 48.0:
-		var dmg: float = clampf((impact_kmh - 24.0) * 0.45, 16.0, 34.0)
+		var dmg: float = clampf((impact_kmh - 22.0) * 0.42, 12.0, 32.0)
+		var applied: float = minf(health, dmg)
 		health = maxf(0.0, health - dmg)
-		nitro = maxf(0.0, nitro - 14.0)
-		_impact_shake = 0.72
-		_crash_timer = 0.30
-		_crash_gain = 0.58
+		total_damage_taken += applied
+		nitro = maxf(0.0, nitro - clampf((impact_kmh - 45.0) * 0.22, 4.0, 14.0))
+		_impact_shake = 0.68
+		_crash_timer = 0.28
+		_crash_thud_timer = 0.22
+		_crash_thud_freq = 76.0
+		_crash_gain = 0.56
 		if health <= 0.0:
-			_trigger_wreck(impact_kmh)
+			_trigger_wreck(impact_kmh, false)
 		else:
 			impact_occurred.emit("HEAVY", dmg, impact_kmh)
 	else:
-		var dmg: float = clampf(impact_kmh * 0.24, 4.0, 12.0)
+		var dmg: float = clampf((impact_kmh - 14.0) * 0.28, 3.0, 11.0)
+		var applied: float = minf(health, dmg)
 		health = maxf(0.0, health - dmg)
-		_impact_shake = 0.32
+		total_damage_taken += applied
+		_impact_shake = 0.30
 		_crash_timer = 0.16
+		_crash_thud_timer = 0.14
+		_crash_thud_freq = 95.0
 		_crash_gain = 0.32
 		if health <= 0.0:
-			_trigger_wreck(impact_kmh)
+			_trigger_wreck(impact_kmh, false)
 		else:
 			impact_occurred.emit("LIGHT", dmg, impact_kmh)
 
 
-func _trigger_wreck(impact_kmh: float) -> void:
+func _trigger_wreck(impact_kmh: float, is_collision_wreck: bool = false) -> void:
 	if is_wrecked:
 		return
 	is_wrecked = true
+	total_damage_taken += health
+	if is_collision_wreck and impact_kmh > 0.0:
+		worst_impact_kmh = maxf(worst_impact_kmh, impact_kmh)
+		crash_count += 1
+		impact_count += 1
 	health = 0.0
 	nitro_active = false
 	_impact_shake = 1.25
 	_crash_timer = 0.55
+	_crash_thud_timer = 0.38
+	_crash_thud_freq = 64.0
 	_crash_gain = 0.85
 	_spark_particles.restart()
 	_spark_particles.emitting = true
@@ -943,16 +1070,17 @@ func _snap_camera_behind_car() -> void:
 
 func _update_camera(delta: float, roughness_shake: float) -> void:
 	var base_fov: float = 65.0 + clampf(speed_kmh / 210.0, 0.0, 1.0) * 11.0
-	var target_fov: float = base_fov + (7.5 if nitro_active else 0.0)
-	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 6.5, 0.0, 1.0))
+	var target_fov: float = base_fov + (7.5 if nitro_active else 0.0) - _impact_fov_kick
+	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 7.5, 0.0, 1.0))
 
 	var shake_amp: float = _impact_shake * 0.18
 	if speed_kmh > 22.0:
 		shake_amp += roughness_shake * clampf(speed_kmh / 130.0, 0.0, 1.0) * 0.025
 	if nitro_active:
 		shake_amp += 0.014
+	var side_jolt: float = _crash_anim_dir_local.x * _impact_shake * 0.22
 	var shake_vec := Vector3(
-		sin(_shake_time * 52.0) * shake_amp,
+		sin(_shake_time * 52.0) * shake_amp + side_jolt,
 		cos(_shake_time * 66.0) * shake_amp * 0.75,
 		0.0
 	)
@@ -1006,9 +1134,11 @@ func _fill_engine_audio() -> void:
 	var step1: float = base_freq / sr
 	var step2: float = (base_freq * 1.505) / sr
 	var beep_step: float = _beep_freq / sr if _beep_timer > 0.0 else 0.0
+	var thud_step: float = _crash_thud_freq / sr if _crash_thud_timer > 0.0 else 0.0
 	var ph1: float = _audio_phase
 	var ph2: float = _audio_phase2
 	var bph: float = _beep_phase
+	var tph: float = _crash_thud_phase
 	var ns: int = _audio_noise_state
 	for _i in range(frames_avail):
 		ph1 += step1
@@ -1024,6 +1154,11 @@ func _fill_engine_audio() -> void:
 		if noise_mix > 0.001:
 			ns = (ns * 1103515245 + 12345) & 0x7fffffff
 			s_val += ((float(ns) * 9.313226e-10) - 1.0) * noise_mix
+		if thud_step > 0.0:
+			tph += thud_step
+			if tph >= 1.0:
+				tph -= 1.0
+			s_val += (1.0 - absf(tph * 4.0 - 2.0)) * (_crash_gain * 0.65)
 		if beep_step > 0.0:
 			bph += beep_step
 			if bph >= 1.0:
@@ -1037,12 +1172,37 @@ func _fill_engine_audio() -> void:
 	_audio_phase = ph1
 	_audio_phase2 = ph2
 	_beep_phase = bph
+	_crash_thud_phase = tph
 	_audio_noise_state = ns
 
 
 func _respawn_to_transform(xf: Transform3D) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	engine_force = 0.0
+	brake = 0.0
+	steering = 0.0
+	_current_steer = 0.0
+	nitro_active = false
+	is_drifting = false
+	current_drift_pts = 0.0
+	_air_time = 0.0
+	_ramp_launch_grace = 0.0
+	_launched_off_ramp = false
+	_boost_pad_timer = 0.0
+	_launch_boost_timer = 0.0
+	_in_wall_contact = false
+	_wall_grace_timer = 0.0
+	_peak_contact_kmh = 0.0
+	_impact_shake = 0.0
+	_impact_fov_kick = 0.0
+	_crash_timer = 0.0
+	_crash_thud_timer = 0.0
+	_crash_gain = 0.0
+	_crash_anim_t = 0.0
+	if _chassis_node:
+		_chassis_node.position = _chassis_base_pos
+		_chassis_node.rotation = _chassis_base_rot
 	global_transform = xf
 	_prev_velocity = Vector3.ZERO
 	_snap_camera_behind_car()

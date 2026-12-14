@@ -875,6 +875,13 @@ func _on_car_impact(severity: String, damage: float, _impact_kmh: float) -> void
 		_respawn_car_at_last_checkpoint(_mode != GameMode.SURVIVAL)
 		_show_banner("REUBICADO EN CHECKPOINT", Color(0.35, 0.85, 1.0, 1.0), 1.4)
 		return
+	if severity == "SCRAPE":
+		_flash_alpha = maxf(_flash_alpha, 0.08)
+		if damage >= 1.0:
+			_show_banner("ROCE LEVE -%d%%" % int(round(damage)), Color(0.95, 0.82, 0.35, 1.0), 0.75)
+		elif damage > 0.05:
+			_show_banner("ROCE LEVE -%.1f%%" % damage, Color(0.95, 0.82, 0.35, 1.0), 0.75)
+		return
 	if severity == "LIGHT":
 		_flash_alpha = maxf(_flash_alpha, 0.22)
 		_show_banner("ROCE -%d%%" % int(round(damage)), Color(1.0, 0.78, 0.22, 1.0), 1.1)
@@ -1012,13 +1019,16 @@ func _finish_race(won: bool, lose_reason: String = "") -> void:
 	_result_stats.text = (
 		"Tiempo Total: %s   |   Mejor Vuelta: %s\n"
 		+ "Velocidad Máxima: %d km/h   |   Drift Score: %d PTS\n"
-		+ "Choques: %d   |   Integridad Final: %d%%%s"
+		+ "Impactos: %d (Roces: %d)  |  Peor: %d km/h  |  Daño Acum.: %d%%  |  Integridad: %d%%%s"
 	) % [
 		_fmt_time(_total_race_time),
 		best_s,
 		int(round(car.max_speed_reached)),
 		car.total_drift_score,
-		car.crash_count,
+		int(car.get("impact_count")),
+		int(car.get("scrape_count")),
+		int(round(float(car.get("worst_impact_kmh")))),
+		int(round(float(car.get("total_damage_taken")))),
 		int(round(car.health)),
 		reward_line,
 	]
@@ -1327,7 +1337,11 @@ func _process(delta: float) -> void:
 					_lap_time += 3.0
 					_show_banner("RESPAWN EN PISTA (+3.0 s)", Color(1.0, 0.72, 0.20, 1.0), 1.8)
 				else:
-					_time_remaining = maxf(3.0, _time_remaining - 3.0)
+					_time_remaining = maxf(0.0, _time_remaining - 3.0)
+					if _time_remaining <= 0.0:
+						_time_remaining = 0.0
+						_finish_race(false, "⏱ ¡TIEMPO AGOTADO TRAS CHOQUE!")
+						return
 					_show_banner("RESPAWN (-3.0 s)", Color(1.0, 0.55, 0.20, 1.0), 1.8)
 				_respawn_car_at_last_checkpoint(true)
 	elif _phase == RacePhase.FINISHED_WIN or _phase == RacePhase.FINISHED_LOSE:
@@ -1569,7 +1583,13 @@ func _update_gameplay_hud() -> void:
 			surf_col = Color(1.0, 0.35, 0.25, 1.0)
 		surf_badge.text = "TERRENO: %s" % surf_es
 		surf_badge.add_theme_color_override("font_color", surf_col)
-	drift_angle_lbl.text = "Ángulo derrape: %.1f°  |  Nitro: %d%%" % [car.drift_angle_deg, int(car.nitro)]
+	drift_angle_lbl.text = "Derrape: %.1f° | Nitro: %d%% | Imp:%d Roc:%d (%d%%)" % [
+		car.drift_angle_deg,
+		int(car.nitro),
+		int(car.get("impact_count")),
+		int(car.get("scrape_count")),
+		int(round(float(car.get("total_damage_taken")))),
+	]
 
 	for wname in ["FL", "FR", "RL", "RR"]:
 		var lbl: Label = wheel_boxes[wname]
