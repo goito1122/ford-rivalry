@@ -37,6 +37,7 @@ var _load_title_lbl: Label
 var _load_bar: ProgressBar
 var _load_spin_lbl: Label
 var _is_async_loading: bool = false
+var _pending_scene_swap: bool = false
 var _spin_t: float = 0.0
 var _load_queue: Array = []
 var _load_idx: int = 0
@@ -776,6 +777,7 @@ func _on_start_race() -> void:
 		_load_bar.value = 10.0
 	_loading_overlay.visible = true
 	_is_async_loading = true
+	_pending_scene_swap = false
 	_spin_t = 0.0
 	_load_queue = [
 		["track_scene", str(tinfo["glb"])],
@@ -804,13 +806,21 @@ func _process(delta: float) -> void:
 		_spin_t += delta
 		var glyphs := ["|", "/", "-", "\\"]
 		var g: String = glyphs[int(_spin_t * 10.0) % 4]
-		if _load_idx >= _load_queue.size():
+		if _pending_scene_swap:
+			_pending_scene_swap = false
 			_is_async_loading = false
 			var packed := GameState.preloaded_race_assets.get("race_scene") as PackedScene
 			if packed:
 				get_tree().change_scene_to_packed(packed)
 			else:
 				get_tree().change_scene_to_file(RACE_SCENE)
+			return
+		if _load_idx >= _load_queue.size():
+			_pending_scene_swap = true
+			if _load_bar:
+				_load_bar.value = 100.0
+			if _load_spin_lbl:
+				_load_spin_lbl.text = "[ %s ] Abriendo pista... 100%%" % g
 			return
 
 		var entry: Array = _load_queue[_load_idx]

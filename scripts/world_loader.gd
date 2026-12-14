@@ -87,8 +87,10 @@ var _mob_time_lbl: Label
 var _track_pts: Array = []
 var _warmup_layer: CanvasLayer
 var _warmup_bar: ProgressBar
+var _warmup_lbl: Label
 var _warmup_timer: float = 0.0
 var _warmup_done: bool = false
+var _booting_async: bool = false
 var _hud_last_hp_bucket: int = -1
 var _hud_last_surf: String = ""
 var _hud_last_wheel_cols: Dictionary = {}
@@ -122,7 +124,36 @@ func _ready() -> void:
 	var tid: String = str(gs.selected_track_id) if gs else "sunset_canyon"
 	_track_info = VehiclesDB.TRACKS.get(tid, VehiclesDB.TRACKS["sunset_canyon"])
 
-	# Instantiate selected baked circuit scene (preloaded from Garage or fallback load)
+	if car:
+		car.impact_occurred.connect(_on_car_impact)
+		car.wrecked.connect(_on_car_wrecked)
+
+	controls_label.text = "  W/S: Acelerar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Checkpoint  |  M: Garaje  |  F1: FPS  "
+	_track_pts = _track_info.get("radar_pts", [])
+	_build_cinematic_and_rule_ui()
+	_build_shader_warmup_curtain()
+
+	if DisplayServer.get_name() == "headless":
+		_finish_track_init_sync(gs)
+		return
+
+	# Non-blocking staggered boot so WebGL2 never stalls >5s ("Page Unresponsive") compiling 26 shaders at once!
+	_booting_async = true
+	if car:
+		car.visible = false
+		car.freeze = true
+		car.controls_enabled = false
+	_boot_race_async(gs)
+
+
+func _collect_meshes(node: Node, out_meshes: Array[MeshInstance3D]) -> void:
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			out_meshes.append(child)
+		_collect_meshes(child, out_meshes)
+
+
+func _finish_track_init_sync(gs: Node) -> void:
 	var pre: Dictionary = gs.preloaded_race_assets if gs and "preloaded_race_assets" in gs else {}
 	var new_tr_scene := (pre.get("track_scene") as PackedScene) if pre.has("track_scene") else (load(str(_track_info["glb"])) as PackedScene)
 	if new_tr_scene:
@@ -145,15 +176,87 @@ func _ready() -> void:
 	cp_nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return str(a.name) < str(b.name))
 	for n in cp_nodes:
 		_checkpoints.append(n.global_position)
+	_enter_initial_race_state(gs)
 
+
+func _boot_race_async(gs: Node) -> void:
+	if _warmup_bar:
+		_warmup_bar.value = 18.0
+	if _warmup_lbl:
+		_warmup_lbl.text = "PREPARANDO CIRCUITO..."
+	await get_tree().process_frame
+
+	var pre: Dictionary = gs.preloaded_race_assets if gs and "preloaded_race_assets" in gs else {}
+	var new_tr_scene := (pre.get("track_scene") as PackedScene) if pre.has("track_scene") else (load(str(_track_info["glb"])) as PackedScene)
+	var track_meshes: Array[MeshInstance3D] = []
+	if new_tr_scene:
+		if circuit_root:
+			circuit_root.name = "OldCircuit"
+			circuit_root.queue_free()
+		var new_tr := new_tr_scene.instantiate() as Node3D
+		new_tr.name = "ActiveCircuit"
+		_collect_meshes(new_tr, track_meshes)
+		for tm in track_meshes:
+			tm.visible = false
+		add_child(new_tr)
+		circuit_root = new_tr
+	if gs and gs.has_method("clear_preloaded_race_assets"):
+		gs.clear_preloaded_race_assets()
+
+	if _warmup_bar:
+		_warmup_bar.value = 42.0
+	await get_tree().process_frame
+
+	_apply_track_atmosphere(_track_info)
+	if not circuit_root.has_meta("baked_colliders"):
+		_setup_circuit_colliders_and_checkpoints(circuit_root)
+	_build_safety_floor_net()
+	var cp_nodes: Array[Node3D] = []
+	_collect_checkpoints(circuit_root, cp_nodes)
+	cp_nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return str(a.name) < str(b.name))
+	for n in cp_nodes:
+		_checkpoints.append(n.global_position)
+
+	if _warmup_bar:
+		_warmup_bar.value = 56.0
+	if _warmup_lbl:
+		_warmup_lbl.text = "COMPILANDO SHADERS DEL CIRCUITO..."
+	if _cinematic_cam:
+		_cinematic_cam.current = true
+		var ctr: Vector3 = _track_info.get("menu_center", Vector3(200.0, 20.0, -55.0))
+		_cinematic_cam.global_position = _track_info.get("intro_p0", Vector3(-200.0, 210.0, 360.0))
+		_cinematic_cam.look_at(ctr, Vector3.UP)
+	await get_tree().process_frame
+
+	# Reveal circuit meshes 1 per frame behind the opaque curtain so ANGLE/WebGL2 compiles shaders with minimal per-frame stalls!
+	var total_m: int = maxi(track_meshes.size(), 1)
+	for i in range(track_meshes.size()):
+		track_meshes[i].visible = true
+		if _warmup_bar:
+			_warmup_bar.value = 58.0 + (float(i + 1) / float(total_m)) * 34.0
+		await get_tree().process_frame
+
+	if _warmup_lbl:
+		_warmup_lbl.text = "PREPARANDO VEHÍCULO..."
 	if car:
-		car.impact_occurred.connect(_on_car_impact)
-		car.wrecked.connect(_on_car_wrecked)
+		car.visible = true
+		car.freeze = false
+	if _warmup_bar:
+		_warmup_bar.value = 96.0
+	await get_tree().process_frame
 
-	controls_label.text = "  W/S: Acelerar  |  A/D: Girar  |  Espacio: Derrapar  |  Shift: NITRO  |  C: Cámara  |  R: Checkpoint  |  M: Garaje  |  F1: FPS  "
-	_track_pts = _track_info.get("radar_pts", [])
-	_build_cinematic_and_rule_ui()
-	_build_shader_warmup_curtain()
+	if _warmup_bar:
+		_warmup_bar.value = 100.0
+	_booting_async = false
+	_warmup_done = true
+	if _warmup_layer:
+		_warmup_layer.visible = false
+		_warmup_layer.queue_free()
+		_warmup_layer = null
+	_enter_initial_race_state(gs)
+
+
+func _enter_initial_race_state(gs: Node) -> void:
 	if gs:
 		var vinfo: Dictionary = VehiclesDB.VEHICLES.get(gs.selected_vehicle_id, VehiclesDB.VEHICLES["mustang_dark_horse"])
 		var cl_title := get_node_or_null("HUD/ClusterPanel/VBox/Title") as Label
@@ -171,6 +274,11 @@ func _ready() -> void:
 
 func _apply_track_atmosphere(tinfo: Dictionary) -> void:
 	if str(tinfo.get("theme", "sunset")) != "neon_night":
+		# Disable dynamic SpotLight3D in daytime tracks so WebGL2 skips SpotLight shader variants!
+		if car:
+			var hl_day := car.get_node_or_null("Headlight_L") as SpotLight3D
+			if hl_day:
+				hl_day.visible = false
 		return
 	# Midnight Electric-Blue & Neon-Magenta Atmosphere for Neon Harbor Speedway!
 	if world_env and world_env.environment:
@@ -782,12 +890,12 @@ func _build_shader_warmup_curtain() -> void:
 	vb.add_theme_constant_override("separation", 10)
 	box.add_child(vb)
 
-	var lbl := Label.new()
-	lbl.text = "PREPARANDO CIRCUITO Y SHADERS..."
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 18)
-	lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.24, 1.0))
-	vb.add_child(lbl)
+	_warmup_lbl = Label.new()
+	_warmup_lbl.text = "PREPARANDO CIRCUITO Y SHADERS..."
+	_warmup_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_warmup_lbl.add_theme_font_size_override("font_size", 18)
+	_warmup_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.24, 1.0))
+	vb.add_child(_warmup_lbl)
 
 	_warmup_bar = ProgressBar.new()
 	_warmup_bar.custom_minimum_size = Vector2(0, 12)
@@ -982,7 +1090,7 @@ func _collect_checkpoints(node: Node, out_list: Array[Node3D]) -> void:
 
 
 func _process(delta: float) -> void:
-	if not car:
+	if not car or _booting_async:
 		return
 
 	var real_delta: float = delta / maxf(Engine.time_scale, 0.05)
